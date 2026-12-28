@@ -96,3 +96,29 @@ NEW ──> RESEARCHING ──> RESEARCHED ──> QUALIFIED ──> MESSAGE_PRE
 ## 6. Ejecución de agente (`AgentRunStatus`)
 
 `PENDING → RUNNING → SUCCEEDED | FAILED | CANCELLED`
+
+## 7. Ejecución de investigación (`ResearchRunStatus`, Sprint 03 propuesto)
+
+Mismo conjunto de valores que `DiscoveryRunStatus` para mantener una nomenclatura única.
+
+```text
+PENDING → RUNNING → SUCCEEDED
+                 ├──> PARTIAL
+                 ├──> FAILED
+PENDING → CANCELLED
+RUNNING → CANCELLED        (cancelación cooperativa entre fuentes / antes de la IA)
+FAILED  → RUNNING          (reintento de BullMQ mientras queden intentos)
+```
+
+Terminales: `SUCCEEDED`, `PARTIAL`, `FAILED`, `CANCELLED`. `PARTIAL` no se reintenta.
+
+## 8. Hallazgo de investigación (`FindingReviewStatus` + `VerificationStatus`)
+
+```text
+ReviewStatus:      PENDING → ACCEPTED | REJECTED | CORRECTED
+VerificationStatus: UNVERIFIED → CORROBORATED → HUMAN_VERIFIED
+                              └────────────> REJECTED
+```
+
+Invariantes: `VERIFIED_FACT ⇒ HUMAN_VERIFIED ∧ ACCEPTED`; `CORRECTED` exige una corrección registrada;
+solo un humano (no la IA) puede asignar `HUMAN_VERIFIED`.

@@ -2,6 +2,20 @@
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [No publicado] — Sprint 03 (planificación)
+
+### Añadido
+- Plan técnico de Sprint 03 (Research & Enrichment) en `docs/architecture/sprint-03-research-plan.md`:
+  arquitectura, modelo de datos, API, proveedores de fuentes, modelo de evidencia/confianza, cola y
+  worker, amenazas, frontend, pruebas, fases y decisiones pendientes.
+- Estados propuestos de `ResearchRun` y de hallazgos en `docs/architecture/state-machines.md`.
+
+### Cambiado
+- Plan v1.1 tras la auditoría independiente: relaciones inversas, migración segura, rutas con
+  `:organizationId`, caché de IA acotada por organización, evidencia múltiple, invariantes de
+  verificación y reglas de pruebas. El esquema propuesto se validó con `prisma validate` en un
+  esquema aislado.
+
 ## [No publicado] — Sprint 02 (Fase 5 completada)
 
 ### Añadido

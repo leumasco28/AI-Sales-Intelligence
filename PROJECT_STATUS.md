@@ -66,5 +66,6 @@
 
 ## 6. Próximo paso
 
-Revisión del cierre de Sprint 02 por el usuario. Sprint 03 pendiente de definición (posible
-calificación con IA o integraciones de búsqueda externas, ambas con aprobación previa).
+Sprint 03 (Research & Enrichment) **en planificación**: el plan está en
+`docs/architecture/sprint-03-research-plan.md` (v1.1, auditado) y espera aprobación del usuario y de
+las decisiones D1–D7 antes de implementar.
