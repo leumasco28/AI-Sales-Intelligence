@@ -76,13 +76,18 @@ La API queda en `http://localhost:3000` (health: `/health`) y la web en `http://
 - [x] Estructura inicial del repositorio, README, licencia, `.gitignore` y `AGENTS.md`
 - [x] Configuración de pnpm y TypeScript (monorepo y configuración compartida)
 - [x] Docker Compose para PostgreSQL y Redis
-- [ ] Proyecto React + Vite (layout, navegación y dashboard inicial)
+- [x] Proyecto React + Vite (layout, navegación y dashboard inicial)
 - [x] API Fastify (health check, configuración y manejo de errores)
-- [x] Prisma: conexión, modelos y primera migración
-- [ ] Autenticación (registro, inicio de sesión y contraseñas seguras)
-- [ ] Organizaciones (crear organización y asociar usuarios)
-- [ ] Perfiles comerciales (crear y editar perfiles)
-- [ ] Pruebas y documentación (permisos, aislamiento y README final)
+- [x] Prisma: modelos y cliente; la primera migración se aplica con `pnpm db:migrate`
+- [x] Autenticación (registro, inicio de sesión y contraseñas con scrypt)
+- [x] Organizaciones (crear organización, asociar usuarios y gestionar roles)
+- [x] Perfiles comerciales (crear y editar perfiles)
+- [x] Pruebas y documentación (pruebas unitarias, `AGENTS.md` y especificación en `docs/`)
+
+> **Nota:** la migración de base de datos y las pruebas de integración requieren
+> PostgreSQL y Redis en ejecución (`docker compose up -d`). En entornos sin Docker
+> se pueden correr `pnpm typecheck`, `pnpm test` y `pnpm --filter @ai-sales/web build`.
+
 
 ## Principios
 
