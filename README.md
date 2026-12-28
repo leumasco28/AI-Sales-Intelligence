@@ -9,6 +9,9 @@ investigar empresas con asistencia de IA, calificar prospectos y gestionar aprob
 
 La especificación técnica completa (objetivos, arquitectura, modelo de datos, agentes y criterios de aceptación)
 está en [`docs/architecture/specification-v1.md`](docs/architecture/specification-v1.md).
+El estado actual y los bloqueos de infraestructura están en [`PROJECT_STATUS.md`](PROJECT_STATUS.md),
+el historial de cambios en [`CHANGELOG.md`](CHANGELOG.md) y el diseño del siguiente sprint en
+[`docs/architecture/sprint-02-design.md`](docs/architecture/sprint-02-design.md).
 Las reglas de contribución para agentes están en [`AGENTS.md`](AGENTS.md).
 
 ## Estructura del repositorio
@@ -48,6 +51,7 @@ cp .env.example .env    # PowerShell: Copy-Item .env.example .env
 
 # 3. Infraestructura local (PostgreSQL + Redis)
 docker compose up -d
+#    o con el helper: pwsh infrastructure/scripts/start-infra.ps1 -Migrate
 
 # 4. Base de datos
 pnpm db:generate
@@ -67,7 +71,8 @@ La API queda en `http://localhost:3000` (health: `/health`) y la web en `http://
 | `pnpm build` | Compila el monorepo |
 | `pnpm typecheck` | Verificación de tipos |
 | `pnpm lint` | Análisis estático |
-| `pnpm test` | Pruebas |
+| `pnpm test` | Pruebas unitarias |
+| `pnpm --filter @ai-sales/api test:integration` | Pruebas de integración (requieren PostgreSQL) |
 | `pnpm db:migrate` | Aplica migraciones de Prisma |
 | `pnpm db:studio` | Explorador de datos de Prisma |
 

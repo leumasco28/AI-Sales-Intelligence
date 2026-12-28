@@ -5,8 +5,8 @@ import { parseCsv } from '../src/lib/csv.js';
 import { hashContent, stableStringify } from '../src/lib/content-hash.js';
 import { slugify } from '../src/lib/slug.js';
 import { hashPassword, verifyPassword } from '../src/lib/password.js';
-import { hasAtLeastRole } from '@ai-sales/shared';
-import { normalizeCompanyName } from '../src/modules/prospects/prospects.service.js';
+import { hasAtLeastRole, buildDedupeKey, normalizeDomain as normalizeDomainShared, normalizeCompanyName } from '@ai-sales/shared';
+import { normalizeCompanyName as normalizeCompanyNameApi } from '../src/modules/prospects/prospects.service.js';
 
 test('normalizeDomain limpia protocolo, www, ruta y puerto', () => {
   assert.equal(normalizeDomain('https://www.Acme.COM.co/about?x=1'), 'acme.com.co');
@@ -24,7 +24,32 @@ test('normalizeDomain deja igual los dominios ya normalizados (idempotente)', ()
 });
 
 test('normalizeCompanyName colapsa espacios y baja a minúsculas', () => {
-  assert.equal(normalizeCompanyName('  Distribuidora   Andina S.A.S '), 'distribuidora andina s.a.s');
+  assert.equal(normalizeCompanyNameApi('  Distribuidora   Andina S.A.S '), 'distribuidora andina s.a.s');
+});
+
+test('normalizeCompanyName compartido elimina sufijos societarios y puntuación', () => {
+  assert.equal(normalizeCompanyName('Distribuidora Andina S.A.S.'), 'distribuidora andina');
+  assert.equal(normalizeCompanyName('ACME Corp'), 'acme');
+  assert.equal(normalizeCompanyName('Panadería La Ñandú Ltda'), 'panaderia la nandu');
+});
+
+test('buildDedupeKey prioriza el dominio y cae al nombre normalizado', () => {
+  assert.equal(buildDedupeKey({ companyName: 'Acme S.A.S.', domain: 'https://www.ACME.com/x' }), 'domain:acme.com');
+  assert.equal(buildDedupeKey({ companyName: 'Acme S.A.S.', domain: null }), 'name:acme');
+  // Dos empresas sin dominio con el mismo nombre normalizado son la misma clave.
+  assert.equal(
+    buildDedupeKey({ companyName: 'Servicios Delta Ltda', domain: '' }),
+    buildDedupeKey({ companyName: 'SERVICIOS DELTA', domain: null }),
+  );
+  // Distinto nombre sin dominio produce clave distinta.
+  assert.notEqual(buildDedupeKey({ companyName: 'Alfa', domain: null }), buildDedupeKey({ companyName: 'Beta', domain: null }));
+});
+
+test('normalizeDomain compartido coincide con el de la API', () => {
+  for (const input of ['https://WWW.Example.org/a', 'example.org:443', ' example.org. ', '']) {
+    assert.equal(normalizeDomainShared(input), normalizeDomain(input));
+  }
+  assert.equal(normalizeDomainShared('https://WWW.Example.org/a'), 'example.org');
 });
 
 test('parseCsv soporta comillas, comas y saltos de línea internos', () => {

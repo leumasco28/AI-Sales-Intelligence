@@ -1,4 +1,5 @@
 export * from './constants/roles.js';
+export * from './utils/company.js';
 export * from './schemas/common.js';
 export * from './schemas/auth.js';
 export * from './schemas/organization.js';
