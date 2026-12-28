@@ -23,8 +23,10 @@ test('normalizeDomain deja igual los dominios ya normalizados (idempotente)', ()
   assert.equal(normalizeDomain(once), once);
 });
 
-test('normalizeCompanyName colapsa espacios y baja a minúsculas', () => {
-  assert.equal(normalizeCompanyNameApi('  Distribuidora   Andina S.A.S '), 'distribuidora andina s.a.s');
+test('normalizeCompanyName de la API usa el normalizador compartido', () => {
+  // La API reexporta el normalizador de @ai-sales/shared (Sprint 02): colapsa espacios,
+  // quita acentos/puntuación y sufijos societarios.
+  assert.equal(normalizeCompanyNameApi('  Distribuidora   Andina S.A.S '), 'distribuidora andina');
 });
 
 test('normalizeCompanyName compartido elimina sufijos societarios y puntuación', () => {

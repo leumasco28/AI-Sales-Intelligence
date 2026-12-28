@@ -5,6 +5,7 @@ export * from './schemas/auth.js';
 export * from './schemas/organization.js';
 export * from './schemas/profile.js';
 export * from './schemas/campaign.js';
+export * from './schemas/discovery.js';
 export * from './schemas/prospect.js';
 export * from './schemas/approval.js';
 export * from './types/api.js';

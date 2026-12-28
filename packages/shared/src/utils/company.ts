@@ -83,15 +83,25 @@ export function normalizeCompanyName(input: string): string {
 }
 
 /**
- * Clave de deduplicación dentro de una organización:
+ * Clave de deduplicación dentro de una organización (decisión aprobada en Sprint 02):
  *  - `domain:<dominio>` cuando hay dominio;
- *  - `name:<nombre normalizado>` en caso contrario.
+ *  - `name:<nombre>|<ciudad>|<país>` en su ausencia (las partes vacías se omiten).
+ * Nunca fusiona por similitud aproximada: cada clave distinta es un prospecto distinto.
  */
 export function buildDedupeKey(input: {
   companyName: string;
   domain?: string | null;
+  city?: string | null;
+  country?: string | null;
 }): string {
   const domain = normalizeDomain(input.domain);
   if (domain) return `domain:${domain}`;
-  return `name:${normalizeCompanyName(input.companyName)}`;
+
+  const parts = [
+    normalizeCompanyName(input.companyName),
+    normalizeCompanyName(input.city ?? ''),
+    normalizeCompanyName(input.country ?? ''),
+  ].filter((part) => part.length > 0);
+
+  return `name:${parts.join('|')}`;
 }

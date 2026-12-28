@@ -81,6 +81,7 @@ enum ActivityType {
   PROSPECT_CREATED
   PROSPECT_UPDATED
   PROSPECT_IMPORTED
+  PROSPECT_CORRECTED
   RESEARCH_COMPLETED
   QUALIFICATION_COMPLETED
   MESSAGE_GENERATED
@@ -88,8 +89,30 @@ enum ActivityType {
   APPROVAL_GRANTED
   APPROVAL_REJECTED
   CAMPAIGN_STATUS_CHANGED
+  DISCOVERY_RUN_CREATED
+  DISCOVERY_RUN_FINISHED
+  DISCOVERY_RUN_CANCELLED
+  PROSPECT_REVIEWED
   USER_INVITED
   OTHER
+}
+
+// Estados de una ejecución de discovery. Nomenclatura única en Prisma, API,
+// BullMQ y frontend (ver docs/architecture/state-machines.md).
+enum DiscoveryRunStatus {
+  PENDING // creado y encolado, aún no tomado por el worker
+  RUNNING // el worker lo está procesando
+  SUCCEEDED // todos los proveedores seleccionados terminaron
+  PARTIAL // al menos un proveedor falló y otro produjo datos
+  FAILED // ningún proveedor terminó correctamente
+  CANCELLED // cancelado antes de terminar (o descartado antes de ejecutarse)
+}
+
+// Estado de revisión humana de un candidato dentro de una campaña.
+enum ReviewStatus {
+  PENDING
+  ACCEPTED
+  DISCARDED
 }
 
 // ---------------------------------------------------------------------------
@@ -104,17 +127,19 @@ model Organization {
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  memberships      Membership[]
-  businessProfiles BusinessProfile[]
-  products         Product[]
-  campaigns        Campaign[]
-  prospects        Prospect[]
-  contacts         Contact[]
-  sources          Source[]
-  researchReports  ResearchReport[]
-  agentRuns        AgentRun[]
-  approvals        Approval[]
-  activities       Activity[]
+  memberships         Membership[]
+  businessProfiles    BusinessProfile[]
+  products            Product[]
+  campaigns           Campaign[]
+  prospects           Prospect[]
+  contacts            Contact[]
+  sources             Source[]
+  researchReports     ResearchReport[]
+  agentRuns           AgentRun[]
+  approvals           Approval[]
+  activities          Activity[]
+  discoveryRuns       DiscoveryRun[]
+  prospectCorrections ProspectCorrection[]
 
   @@map("organizations")
 }
@@ -128,10 +153,12 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  memberships   Membership[]
-  approvals     Approval[]     @relation("ApprovalReviewer")
-  activities    Activity[]
-  refreshTokens RefreshToken[]
+  memberships             Membership[]
+  approvals               Approval[]           @relation("ApprovalReviewer")
+  activities              Activity[]
+  refreshTokens           RefreshToken[]
+  campaignProspectReviews CampaignProspect[]   @relation("CampaignProspectReviewer")
+  prospectCorrections     ProspectCorrection[]
 
   @@map("users")
 }
@@ -201,8 +228,9 @@ model Product {
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  businessProfile BusinessProfile @relation(fields: [businessProfileId], references: [id], onDelete: Cascade)
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  businessProfile BusinessProfile   @relation(fields: [businessProfileId], references: [id], onDelete: Cascade)
+  campaigns       CampaignProduct[]
 
   @@index([organizationId])
   @@index([businessProfileId])
@@ -215,8 +243,17 @@ model Campaign {
   businessProfileId String         @map("business_profile_id") @db.Uuid
   name              String         @db.VarChar(150)
   objective         String?
+  // DEPRECADOS: se reemplazan por targetIndustries/targetLocations en la Fase 2,
+  // cuando se reescriban los endpoints de campañas. Se conservan hasta entonces
+  // para no romper la API actual.
   targetSegment     Json?          @map("target_segment")
   location          Json?
+  targetIndustries  String[]       @default([]) @map("target_industries") @db.VarChar(150)
+  targetLocations   Json?          @map("target_locations")
+  customerProfile   Json?          @map("customer_profile")
+  // Objetos independientes validados con Zod (searchConfigSchema / campaignLimitsSchema).
+  searchConfig      Json?          @map("search_config")
+  limits            Json?          @map("campaign_limits")
   status            CampaignStatus @default(DRAFT)
   createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -225,6 +262,8 @@ model Campaign {
   businessProfile BusinessProfile    @relation(fields: [businessProfileId], references: [id], onDelete: Cascade)
   prospects       CampaignProspect[]
   agentRuns       AgentRun[]
+  products        CampaignProduct[]
+  discoveryRuns   DiscoveryRun[]
 
   @@index([organizationId])
   @@map("campaigns")
@@ -235,8 +274,6 @@ model Prospect {
   organizationId String         @map("organization_id") @db.Uuid
   companyName    String         @map("company_name") @db.VarChar(200)
   // Dominio normalizado (minúsculas, sin protocolo ni "www."). NULL = empresa sin sitio web.
-  // Postgres permite múltiples NULL en un UNIQUE, así que la deduplicación sin dominio
-  // se resuelve en la capa de servicio.
   domain         String?        @db.VarChar(255)
   website        String?
   industry       String?        @db.VarChar(150)
@@ -246,19 +283,28 @@ model Prospect {
   country        String         @default("Colombia") @db.VarChar(100)
   score          Int?
   status         ProspectStatus @default(NEW)
+  // Deduplicación: `domain:<dominio>` o, sin dominio, `name:<nombre>|<ciudad>|<país>`.
+  // Sin fusión automática por similitud: cada clave distinta crea un prospecto distinto.
+  normalizedName String         @map("normalized_name") @db.VarChar(200)
+  dedupeKey      String         @map("dedupe_key") @db.VarChar(300)
+  // Datos tal como los entregó el proveedor; NUNCA se sobrescriben con correcciones.
+  discoveryMeta  Json?          @map("discovery_meta")
+  firstSeenAt    DateTime       @default(now()) @map("first_seen_at") @db.Timestamptz(6)
   createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization      Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   campaignProspects CampaignProspect[]
   contacts          Contact[]
   sources           Source[]
   researchReports   ResearchReport[]
   approvals         Approval[]
   activities        Activity[]
+  corrections       ProspectCorrection[]
 
-  @@unique([organizationId, domain])
+  @@unique([organizationId, dedupeKey])
   @@index([organizationId])
+  @@index([organizationId, domain])
   @@index([city])
   @@map("prospects")
 }
@@ -269,12 +315,26 @@ model CampaignProspect {
   qualificationScore Int?           @map("qualification_score")
   status             ProspectStatus @default(NEW)
   addedAt            DateTime       @default(now()) @map("added_at") @db.Timestamptz(6)
+  // Revisión humana del candidato.
+  reviewStatus       ReviewStatus   @default(PENDING) @map("review_status")
+  reviewNote         String?        @map("review_note")
+  reviewedBy         String?        @map("reviewed_by") @db.Uuid
+  reviewedAt         DateTime?      @map("reviewed_at") @db.Timestamptz(6)
+  // Procedencia del descubrimiento.
+  sourceUrl          String?        @map("source_url")
+  retrievedAt        DateTime       @default(now()) @map("retrieved_at") @db.Timestamptz(6)
+  discoveryProvider  String?        @map("discovery_provider") @db.VarChar(50)
+  discoveryRunId     String?        @map("discovery_run_id") @db.Uuid
 
-  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
-  prospect Prospect @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  campaign     Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  prospect     Prospect      @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  reviewer     User?         @relation("CampaignProspectReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  discoveryRun DiscoveryRun? @relation(fields: [discoveryRunId], references: [id], onDelete: SetNull)
 
   @@id([campaignId, prospectId])
   @@index([prospectId])
+  @@index([discoveryRunId])
+  @@index([campaignId, reviewStatus])
   @@map("campaign_prospects")
 }
 
@@ -307,6 +367,10 @@ model Source {
   prospectId      String   @map("prospect_id") @db.Uuid
   url             String
   sourceType      String?  @map("source_type") @db.VarChar(50)
+  // Proveedor y clave de origen para idempotencia: la misma URL de un mismo
+  // proveedor no se registra dos veces por el mismo prospecto.
+  providerId      String?  @map("provider_id") @db.VarChar(50)
+  sourceKey       String?  @map("source_key") @db.VarChar(300)
   title           String?
   evidenceSummary String?  @map("evidence_summary")
   accessedAt      DateTime @default(now()) @map("accessed_at") @db.Timestamptz(6)
@@ -314,6 +378,7 @@ model Source {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   prospect     Prospect     @relation(fields: [prospectId], references: [id], onDelete: Cascade)
 
+  @@unique([prospectId, sourceKey])
   @@index([prospectId])
   @@index([organizationId])
   @@map("sources")
@@ -407,4 +472,86 @@ model Activity {
   @@index([prospectId])
   @@index([organizationId])
   @@map("activities")
+}
+
+// ---------------------------------------------------------------------------
+// Sprint 02: campañas, discovery y correcciones
+// ---------------------------------------------------------------------------
+
+// Catálogo objetivo de una campaña (productos/servicios de la misma organización).
+model CampaignProduct {
+  campaignId String   @map("campaign_id") @db.Uuid
+  productId  String   @map("product_id") @db.Uuid
+  addedAt    DateTime @default(now()) @map("added_at") @db.Timestamptz(6)
+
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  product  Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, productId])
+  @@index([productId])
+  @@map("campaign_products")
+}
+
+// Una ejecución del Discovery Engine. Es la unidad de idempotencia y de estadísticas.
+model DiscoveryRun {
+  id                String             @id @default(uuid()) @db.Uuid
+  organizationId    String             @map("organization_id") @db.Uuid
+  campaignId        String             @map("campaign_id") @db.Uuid
+  // Clave enviada por el cliente (o derivada): evita ejecuciones duplicadas.
+  idempotencyKey    String             @map("idempotency_key") @db.VarChar(200)
+  status            DiscoveryRunStatus @default(PENDING)
+  // Proveedores que participan en esta ejecución (mock, csv, ...).
+  providers         String[]           @default([]) @db.VarChar(50)
+  query             Json?
+  // Entrada del proveedor CSV para esta ejecución (máx. 2 MB, validado en la API).
+  inputCsv          String?            @map("input_csv")
+  bullJobId         String?            @map("bull_job_id") @db.VarChar(100)
+  attempts          Int                @default(0)
+  // Estadísticas del lote: un prospecto puede aparecer en varias ejecuciones,
+  // por eso created/enriched/duplicate se calculan por operación real.
+  foundCount        Int                @default(0) @map("found_count")
+  createdCount      Int                @default(0) @map("created_count")
+  enrichedCount     Int                @default(0) @map("enriched_count")
+  duplicateCount    Int                @default(0) @map("duplicate_count")
+  invalidCount      Int                @default(0) @map("invalid_count")
+  providerStats     Json?              @map("provider_stats")
+  errorMessage      String?            @map("error_message")
+  // Solicitud de cancelación cooperativa detectada por el worker entre operaciones.
+  cancelRequestedAt DateTime?          @map("cancel_requested_at") @db.Timestamptz(6)
+  startedAt         DateTime?          @map("started_at") @db.Timestamptz(6)
+  finishedAt        DateTime?          @map("finished_at") @db.Timestamptz(6)
+  createdBy         String?            @map("created_by") @db.Uuid
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization      Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  campaign          Campaign           @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  campaignProspects CampaignProspect[]
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([campaignId, createdAt])
+  @@index([organizationId, status])
+  @@map("discovery_runs")
+}
+
+// Trazabilidad de cada corrección manual de un prospecto: valores anteriores y
+// nuevos, usuario, fecha y motivo. Los datos originales siguen en Prospect.discoveryMeta
+// y las evidencias en Source.
+model ProspectCorrection {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  prospectId     String   @map("prospect_id") @db.Uuid
+  correctedBy    String?  @map("corrected_by") @db.Uuid
+  // [{ field, previousValue, newValue }]
+  changes        Json
+  reason         String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  prospect     Prospect     @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [correctedBy], references: [id], onDelete: SetNull)
+
+  @@index([prospectId, createdAt])
+  @@index([organizationId])
+  @@map("prospect_corrections")
 }

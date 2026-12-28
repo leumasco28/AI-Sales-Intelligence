@@ -1,9 +1,20 @@
 import type { FastifyInstance } from 'fastify';
-import { createCampaignSchema, updateCampaignStatusSchema } from '@ai-sales/shared';
+import { z } from 'zod';
+import { updateCampaignStatusSchema } from '@ai-sales/shared';
 import { NotFoundError } from '../../lib/errors.js';
 import { parse } from '../../lib/http.js';
 import { toInputJson } from '../../lib/json.js';
 import { membershipOf, requireMembership } from '../../middleware/tenant.js';
+
+// Esquema heredado de la API actual. En la Fase 2 se reemplaza por el contrato
+// compartido `createCampaignSchema` (industrias, ubicaciones, searchConfig, limits).
+const legacyCreateCampaignSchema = z.object({
+  businessProfileId: z.string().uuid(),
+  name: z.string().trim().min(2).max(150),
+  objective: z.string().max(5000).optional(),
+  targetSegment: z.record(z.unknown()).optional(),
+  location: z.record(z.unknown()).optional(),
+});
 
 export async function campaignRoutes(app: FastifyInstance): Promise<void> {
   const base = '/:organizationId/campaigns';
@@ -25,7 +36,7 @@ export async function campaignRoutes(app: FastifyInstance): Promise<void> {
 
   app.post(base, { preHandler: [requireMembership('MANAGER')] }, async (request, reply) => {
     const membership = membershipOf(request);
-    const input = parse(createCampaignSchema, request.body);
+    const input = parse(legacyCreateCampaignSchema, request.body);
 
     const profile = await app.prisma.businessProfile.findFirst({
       where: { id: input.businessProfileId, organizationId: membership.organizationId },

@@ -1,6 +1,6 @@
 # Sprint 02 — Diseño técnico: Gestión de campañas y motor de Discovery
 
-> **Estado:** aprobado en sus decisiones base (2026-12-28) · **Versión:** 2.0 · **Revisión final pendiente**
+> **Estado:** APROBADO (v2.1, 2026-12-28) · **Fase 1 en implementación**
 > Decisiones aprobadas por el usuario:
 > 1. `dedupeKey`: dominio normalizado como prioridad; en su ausencia, nombre normalizado + ciudad + país. Sin fusión automática por similitud.
 > 2. `searchConfig` y `limits`: objetos independientes, validados con Zod.
@@ -8,6 +8,21 @@
 > 4. Proveedores iniciales: Mock y CSV.
 > 5. Proveedores externos: interfaces preparadas, deshabilitados por defecto, sin servicios pagos obligatorios.
 > 6. Discovery genera candidatos para revisión humana; nunca realiza comunicaciones automáticas.
+
+## 0. Decisiones definitivas (v2.1)
+
+Las tres decisiones abiertas de la v2.0 quedaron resueltas, junto con ajustes técnicos adicionales:
+
+| # | Decisión | Implementación |
+|---|---|---|
+| 1 | `maxAiCalls` se **elimina** de `limits` | `campaignLimitsSchema` solo tiene `maxDiscoveryRuns`, `maxCandidatesPerRun` y `maxProspects`. Se recuperará cuando la IA entre en Discovery. |
+| 2 | Edición de prospectos durante la revisión | Modelo `ProspectCorrection` con `changes: [{ field, previousValue, newValue }]`, `correctedBy` y fecha. Los datos del proveedor viven en `Prospect.discoveryMeta` y las evidencias en `Source`; las correcciones **nunca** los sobrescriben. Campos validados con `prospectCorrectionSchema` (Zod). |
+| 3 | Cancelación de `DiscoveryRun` | Ver `docs/architecture/state-machines.md` §2: job pendiente se retira de la cola; job activo se marca con `cancelRequestedAt` y el worker lo detecta entre operaciones; los terminados no se cancelan; el registro histórico se conserva. |
+| 4 | Nomenclatura de estados unificada | Documentada en `docs/architecture/state-machines.md` (misma fuente de verdad para Prisma, API, BullMQ y frontend). |
+| 5 | Deduplicación cuando aparece el dominio después | Ver §2.4.1: nunca hay fusión automática. |
+| 6 | Idempotencia de CampaignProspect, fuentes y estadísticas | Ver §2.4.2. |
+| 7 | Verificación de organización y permisos en cada operación | Todas las rutas usan `requireMembership` sobre el `organizationId` de la ruta; cada servicio vuelve a filtrar por organización al resolver campaña/prospecto/run (defensa en profundidad). |
+| 8 | Trazabilidad de cambios manuales y evidencias | `ProspectCorrection`, `Activity` (`PROSPECT_CORRECTED`, `PROSPECT_REVIEWED`) y `Source` inmutable. |
 
 ---
 
@@ -150,7 +165,29 @@ model DiscoveryRun {
   @@index([organizationId, status])
   @@map("discovery_runs")
 }
+
+// Trazabilidad de correcciones manuales: lo del proveedor nunca se pierde.
+model ProspectCorrection {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  prospectId     String   @map("prospect_id") @db.Uuid
+  correctedBy    String?  @map("corrected_by") @db.Uuid     // SET NULL si se borra el usuario
+  changes        Json                                        // [{ field, previousValue, newValue }]
+  reason         String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  prospect     Prospect     @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [correctedBy], references: [id], onDelete: SetNull)
+
+  @@index([prospectId, createdAt])
+  @@index([organizationId])
+  @@map("prospect_corrections")
+}
 ```
+
+Además, `DiscoveryRun` incluye `cancelRequestedAt DateTime?` (cancelación cooperativa) y `Source`
+añade `providerId` + `sourceKey` con `@@unique([prospectId, sourceKey])` para no duplicar evidencias.
 
 > `Organization` añade la relación `discoveryRuns`, `Product` añade `campaigns CampaignProduct[]`
 > y `CampaignProspect` se relaciona con `DiscoveryRun`.
@@ -218,6 +255,47 @@ CREATE INDEX campaign_prospects_review_status_idx    ON campaign_prospects (camp
 La migración la genera Prisma (`pnpm db:migrate`); el SQL anterior es la especificación de lo esperado.
 No se han desplegado bases de datos todavía, por lo que el backfill es precautorio y no hay datos en riesgo.
 
+**Implementación de Fase 1:** al no haber PostgreSQL disponible, las migraciones se generaron offline con
+`prisma migrate diff`:
+- `20261228150000_init`: esquema inicial del Sprint 01 (desde vacío).
+- `20261228200000_sprint02_campaign_discovery`: cambios de Sprint 02.
+
+Se mantienen **dos** migraciones para que una base nueva reproduzca la historia en orden; el backfill
+(`normalized_name`/`dedupe_key`) se ejecutará como paso previo a la segunda migración en el primer
+entorno con datos.
+
+### 2.4.1 Deduplicación cuando una empresa aparece primero sin dominio y luego con dominio
+
+**Nunca hay fusión automática.** El dominio solo aparece con el tiempo, y fusionar un `name:` con un
+`domain:` por parecido sería ambiguo e irreversible. El procedimiento es:
+
+1. El descubrimiento sin dominio crea el prospecto con `dedupeKey = name:<nombre>|<ciudad>|<país>`.
+2. Si más tarde se descubre la misma empresa **con dominio**, se crea un prospecto con
+   `dedupeKey = domain:<dominio>` (clave distinta ⇒ registro distinto).
+3. `CampaignProspect` puede contener ambos candidatos en la campaña; ambos quedan `PENDING`.
+4. En la **revisión humana** se ve la fuente de cada uno y se decide:
+   - aceptar uno y descartar el otro, o
+   - corregir el registro sin dominio para que tenga el dominio: la corrección recalcula
+     `dedupeKey`; si la nueva clave ya existe, la API responde `409 DUPLICATE_PROSPECT` con el id
+     del existente, y el candidato duplicado se descarta (queda registro en `ProspectCorrection`).
+5. El historial se conserva: nada se borra; el estado de revisión indica cuál quedó vigente.
+
+Riesgo aceptado: puede haber dos registros de la misma empresa hasta la revisión. Se prefiere eso a
+fusionar datos de empresas distintas.
+
+### 2.4.2 Idempotencia (más allá de Prospect)
+
+| Recurso | Clave de idempotencia | Efecto ante repetición |
+|---|---|---|
+| Prospect | `(organizationId, dedupeKey)` único | Enriquecimiento de campos vacíos; no sobrescribe |
+| CampaignProspect | PK `(campaignId, prospectId)` | Upsert: no crea un segundo candidato; conserva el `reviewStatus` existente y actualiza la fuente más reciente |
+| Source (evidencias) | `(prospectId, sourceKey)` único, `sourceKey = providerId:urlNormalizada` | No duplica la evidencia; conserva la primera fecha |
+| DiscoveryRun | `(organizationId, idempotencyKey)` único + `jobId = discoveryRunId` en BullMQ | Devuelve la ejecución existente (`200`), no encola otra |
+| Estadísticas | Se calculan por operaciones reales del lote (`created`/`enriched`/`duplicate`) | Un reintento recalcula el resultado; no suma dos veces |
+
+En un reintento del worker, el run se reprocesa pero los upserts lo dejan sin efecto duplicado; las
+estadísticas se recalculan al final del lote y se escriben una sola vez.
+
 ---
 
 ## 3. Contratos TypeScript
@@ -242,8 +320,7 @@ export const campaignLimitsSchema = z.object({
   maxDiscoveryRuns: z.number().int().min(1).max(1000).default(20),
   maxCandidatesPerRun: z.number().int().min(1).max(1000).default(100),
   maxProspects: z.number().int().min(1).max(100_000).default(1000),
-  /** Llamadas de IA permitidas (reservado para calificación); 0 = IA deshabilitada. */
-  maxAiCalls: z.number().int().min(0).max(100_000).default(0),
+  // maxAiCalls se añadirá cuando la IA forme parte del flujo de Discovery.
 });
 export type CampaignLimits = z.infer<typeof campaignLimitsSchema>;
 
@@ -258,7 +335,22 @@ export const createDiscoveryRunSchema = z.object({
 export const reviewProspectSchema = z.object({
   reviewStatus: z.enum(['ACCEPTED', 'DISCARDED']),
   note: z.string().max(1000).optional(),
+  // Corrección opcional de datos; se registra en ProspectCorrection y NO toca
+  // los datos originales del proveedor.
+  corrections: prospectCorrectionSchema.optional(),
+  correctionReason: z.string().max(500).optional(),
 });
+
+export const prospectCorrectionSchema = z.object({
+  companyName: z.string().trim().min(2).max(200).optional(),
+  domain: z.string().trim().max(255).nullable().optional(),
+  website: z.string().trim().url().max(2000).nullable().optional(),
+  industry: z.string().trim().max(150).nullable().optional(),
+  city: z.string().trim().max(100).nullable().optional(),
+  country: z.string().trim().max(100).optional(),
+  description: z.string().trim().max(5000).nullable().optional(),
+  address: z.string().trim().max(1000).nullable().optional(),
+}).refine((v) => Object.keys(v).length > 0, { message: 'Debe enviar al menos un campo' });
 ```
 
 ```ts
@@ -353,7 +445,28 @@ Todas las rutas cuelgan de `requireMembership`; la organización se toma de la r
 | PATCH | `/organizations/:orgId/campaigns/:campaignId/prospects/:prospectId/review` | RESEARCHER | `ACCEPTED` / `DISCARDED` con nota |
 
 Respuestas de error (formato existente): `409 CAMPAIGN_LIMIT_EXCEEDED`, `409 PROVIDER_NOT_CONFIGURED`,
-`409 CAMPAIGN_NOT_READY`, `409 RUN_NOT_CANCELLABLE`, `422 VALIDATION_ERROR`, `404` para recursos ajenos o inexistentes.
+`409 CAMPAIGN_NOT_READY`, `409 RUN_NOT_TERMINABLE` (cancelar un run ya terminado), `422 VALIDATION_ERROR`,
+`404` para recursos ajenos o inexistentes.
+
+### 4.1 Semántica de cancelación (`POST /discovery-runs/:runId/cancel`)
+
+| Estado del run | Acción | Respuesta |
+|---|---|---|
+| PENDING y job en `waiting`/`delayed` | Retira el job de BullMQ y marca `CANCELLED` | `200 { status: 'CANCELLED' }` |
+| PENDING/RUNNING con job `active` | Escribe `cancelRequestedAt`; el worker la detecta entre operaciones | `202 { status: 'RUNNING', cancelRequested: true }` |
+| SUCCEEDED/PARTIAL/FAILED/CANCELLED | No se permite cancelación retroactiva | `409 RUN_NOT_TERMINABLE` |
+
+El registro del `DiscoveryRun` y sus estadísticas nunca se eliminan.
+
+### 4.2 Revisión con correcciones (`PATCH .../prospects/:prospectId/review`)
+
+- `reviewStatus` (`ACCEPTED`/`DISCARDED`) y `note` se guardan en `CampaignProspect`.
+- `corrections` se aplican al `Prospect` en una transacción que también crea `ProspectCorrection`
+  (`changes`, `correctedBy`, `createdAt`, `reason`) y una `Activity` `PROSPECT_CORRECTED`.
+- Si la corrección cambia la identidad (`domain`, `companyName`, `city` o `country`) se recalcula
+  `dedupeKey`; si la clave ya existe en la organización se responde `409 DUPLICATE_PROSPECT` con el
+  id del existente y **no** se aplica nada.
+- `Prospect.discoveryMeta` y `Source` no se modifican: los datos originales y evidencias se conservan.
 
 ---
 
@@ -461,6 +574,9 @@ muestran los errores de validación (422) por campo.
 | Enriquecimiento | Un segundo run completa campos vacíos y no sobrescribe datos existentes |
 | Límites | Excedido `maxProspects`/`maxDiscoveryRuns` la ejecución falla con 409 |
 | Revisión | `ACCEPTED`/`DISCARDED` queda registrado con usuario y fecha |
+| Corrección y trazabilidad | Editar ciudad/dominio crea `ProspectCorrection` con valores anterior/nuevo; `discoveryMeta` y `Source` no cambian |
+| Corrección duplicada | Corregir a una `dedupeKey` existente responde `409 DUPLICATE_PROSPECT` y no modifica nada |
+| Cancelación | PENDING pasa a CANCELLED; RUNNING recibe `cancelRequestedAt`; terminado responde 409 y conserva el registro |
 | Worker (mock/csv) | Crea candidatos, actualiza estadísticas y termina `SUCCEEDED` |
 | Worker con proveedor que falla | Reintenta y termina `PARTIAL`/`FAILED` con `providerStats` |
 
@@ -478,11 +594,16 @@ Ejecución: `pwsh infrastructure/scripts/start-infra.ps1 -Migrate -IntegrationTe
 | Fase | Archivo | Cambio |
 |---|---|---|
 | 1 | `packages/database/prisma/schema.prisma` | Enums, campos y modelos de §2 |
-| 1 | `packages/database/scripts/backfill-sprint02.ts` | Backfill de `normalizedName`/`dedupeKey` |
+| 1 | `packages/database/prisma/migrations/20261228150000_init` | Migración inicial (Sprint 01) |
+| 1 | `packages/database/prisma/migrations/20261228200000_sprint02_campaign_discovery` | Migración de Sprint 02 |
+| 1 | `packages/database/scripts/backfill-sprint02.ts` | Backfill de `normalizedName`/`dedupeKey` (pendiente: requiere BD) |
 | 1 | `packages/shared/src/utils/company.ts` | `buildDedupeKey` con ciudad/país |
 | 1 | `packages/shared/src/schemas/discovery.ts` | Nuevos esquemas |
-| 1 | `packages/shared/src/schemas/campaign.ts` | `campaignConfigSchema` |
+| 1 | `packages/shared/src/schemas/campaign.ts` | `createCampaignSchema` / `updateCampaignSchema` |
 | 1 | `packages/shared/src/index.ts` | Exportaciones |
+| 1 | `packages/shared/test/schemas.test.ts` | 10 pruebas unitarias de contratos |
+| 1 | `apps/api/src/modules/prospects/prospects.service.ts` | Upsert por `dedupeKey` |
+| 1 | `apps/api/src/modules/campaigns/campaigns.routes.ts` | Esquema heredado hasta la Fase 2 |
 | 2 | `apps/api/src/modules/campaigns/campaigns.routes.ts` | CRUD y transiciones |
 | 2 | `apps/api/src/modules/campaigns/campaigns.service.ts` | Reglas de negocio y validación cruzada |
 | 2 | `apps/api/src/modules/discovery/discovery.routes.ts` | Nuevos endpoints |
@@ -519,8 +640,13 @@ No se inicia la fase siguiente con errores críticos de la anterior.
 
 ---
 
-## 10. Decisiones abiertas para la revisión final
+## 10. Decisiones resueltas (v2.1)
 
-- ¿`maxAiCalls` debe quedarse en `limits` (reservado para calificación) o eliminarse hasta que exista IA en el flujo?
-- ¿La revisión debe permitir editar datos del prospecto (corregir ciudad/dominio) además de aceptar/descartar?
-- ¿La cancelación de un run debe borrar el job de BullMQ o solo marcar el estado y dejar que el worker lo descarte?
+Ya no quedan decisiones abiertas de la v2.0:
+
+- **`maxAiCalls`**: eliminado de `limits` hasta que la IA forme parte de Discovery.
+- **Edición durante la revisión**: permitida (`corrections` + `correctionReason`), con trazabilidad en
+  `ProspectCorrection` y sin sobrescribir datos del proveedor.
+- **Cancelación**: job pendiente se retira de la cola; job activo recibe `cancelRequestedAt` y lo
+  detecta el worker entre operaciones; los terminados no se cancelan; el registro histórico se
+  conserva. Detalle completo en `docs/architecture/state-machines.md`.

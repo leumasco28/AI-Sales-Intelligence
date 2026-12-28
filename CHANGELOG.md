@@ -2,26 +2,28 @@
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
-## [No publicado] — Sprint 02 (en diseño)
+## [No publicado] — Sprint 02 (Fase 1 completada)
 
 ### Añadido
-- Diseño técnico de Sprint 02: `docs/architecture/sprint-02-design.md`.
-- Diseño v2.0 con las decisiones aprobadas: `dedupeKey` (dominio, o nombre+ciudad+país), `searchConfig`/`limits`
-  independientes, `DiscoveryRun` asíncrono por BullMQ con idempotencia y estadísticas, proveedores Mock/CSV primero.
+- Diseño técnico de Sprint 02 aprobado: `docs/architecture/sprint-02-design.md` (v2.1) y
+  máquinas de estado en `docs/architecture/state-machines.md`.
 - Discovery Engine independiente de proveedor en `@ai-sales/integrations`
   (`NormalizedCompany`, `SearchProvider`, `BusinessDirectoryProvider`, `CSVImportProvider`,
   `CsvDiscoveryProvider`, `MockDiscoveryProvider`, `HttpSearchProvider`,
   `HttpBusinessDirectoryProvider`, `DiscoveryProviderRegistry`).
-- Normalización compartida de identidad empresarial en `@ai-sales/shared`
-  (`normalizeDomain`, `normalizeCompanyName`, `buildDedupeKey`).
-- Pruebas unitarias de discovery (7) y de deduplicación (3).
-- Pruebas de integración multi-tenant preparadas (`apps/api/test/integration`), que se
-  omiten explícitamente cuando no hay PostgreSQL.
-- Scripts de infraestructura `infrastructure/scripts/start-infra.{ps1,sh}`.
-- Documentos de estado: `PROJECT_STATUS.md` y `CHANGELOG.md`.
+- Modelo de datos Sprint 02: `DiscoveryRunStatus`, `ReviewStatus`, `CampaignProduct`, `DiscoveryRun`
+  y `ProspectCorrection`; nuevos campos en Campaign, Prospect, CampaignProspect, Source y Activity.
+- Migraciones generadas offline con `prisma migrate diff`: `20261228150000_init` y
+  `20261228200000_sprint02_campaign_discovery`.
+- Contratos Zod compartidos: `searchConfigSchema`, `campaignLimitsSchema`, `createDiscoveryRunSchema`,
+  `reviewProspectSchema`, `prospectCorrectionSchema`, `createCampaignSchema`, transiciones de campaña
+  y estados de discovery con helpers (`isDiscoveryRunTerminal`).
+- Deduplicación por `dedupeKey` (dominio o nombre+ciudad+país) y upsert de prospectos por esa clave.
+- 10 pruebas unitarias nuevas en `@ai-sales/shared` (30 en total en el monorepo).
 
 ### Cambiado
 - Pruebas del API separadas: `test` (unitarias) y `test:integration`.
+- `normalizeCompanyName` de la API reexporta el normalizador compartido.
 - Consolidado el proveedor de búsqueda legado en el módulo Discovery (un único contrato).
 
 ### Corregido

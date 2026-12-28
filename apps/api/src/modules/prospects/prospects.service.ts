@@ -1,13 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import type { Prisma, Prospect } from '@ai-sales/database';
-import { csvProspectRowSchema, type CsvProspectRow } from '@ai-sales/shared';
+import { buildDedupeKey, csvProspectRowSchema, normalizeCompanyName, type CsvProspectRow } from '@ai-sales/shared';
 import { parseCsv } from '../../lib/csv.js';
 import { normalizeDomain } from '../../lib/domain.js';
 
-/** Normaliza el nombre de empresa para comparaciones: minúsculas, espacios simples. */
-export function normalizeCompanyName(name: string): string {
-  return name.trim().replace(/\s+/g, ' ').toLowerCase();
-}
+export { normalizeCompanyName };
 
 export interface UpsertProspectInput {
   organizationId: string;
@@ -22,9 +19,9 @@ export interface UpsertProspectInput {
 }
 
 /**
- * Deduplicación de prospectos dentro de una organización:
- *  1. Dominio normalizado (único por organización) cuando existe.
- *  2. Nombre de empresa normalizado cuando no hay dominio.
+ * Deduplicación de prospectos dentro de una organización por `dedupeKey`:
+ *  1. Dominio normalizado cuando existe.
+ *  2. Nombre normalizado + ciudad + país cuando no hay dominio.
  * Los datos vacíos del nuevo registro nunca borran los existentes.
  */
 export async function upsertProspect(
@@ -32,26 +29,31 @@ export async function upsertProspect(
   input: UpsertProspectInput,
 ): Promise<{ prospect: Prospect; created: boolean }> {
   const domain = normalizeDomain(input.domain ?? input.website ?? null);
+  const country = input.country || 'Colombia';
+  const dedupeKey = buildDedupeKey({
+    companyName: input.companyName,
+    domain,
+    city: input.city,
+    country,
+  });
 
   const data: Prisma.ProspectUncheckedCreateInput = {
     organizationId: input.organizationId,
     companyName: input.companyName.trim(),
+    normalizedName: normalizeCompanyName(input.companyName),
+    dedupeKey,
     domain,
     website: input.website ?? (domain ? `https://${domain}` : null),
     industry: input.industry || null,
     description: input.description || null,
     address: input.address || null,
     city: input.city || null,
-    country: input.country || 'Colombia',
+    country,
   };
 
-  const existing = domain
-    ? await app.prisma.prospect.findUnique({
-        where: { organizationId_domain: { organizationId: input.organizationId, domain } },
-      })
-    : await app.prisma.prospect.findFirst({
-        where: { organizationId: input.organizationId, domain: null, companyName: { equals: input.companyName.trim(), mode: 'insensitive' } },
-      });
+  const existing = await app.prisma.prospect.findUnique({
+    where: { organizationId_dedupeKey: { organizationId: input.organizationId, dedupeKey } },
+  });
 
   if (existing) {
     const updated = await app.prisma.prospect.update({
