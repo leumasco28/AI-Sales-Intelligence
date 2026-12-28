@@ -4,6 +4,20 @@
 > ejecutado contra PostgreSQL real** en este entorno (no hay Docker). Antes de aplicarlas en una
 > base con datos hay que seguir este procedimiento.
 
+## 0. Reversión segura (sin `DROP ... CASCADE`)
+
+`DROP ... CASCADE` es **destructivo** y no se usa como estrategia normal de rollback. Se prefiere:
+
+1. **Migración correctiva hacia adelante** (`prisma migrate dev --name fix_...` o un nuevo
+   `migrate deploy`), que es el mecanismo recomendado.
+2. Si hay que retirar la migración en un entorno descartable: primero **copia de seguridad**
+   (`pg_dump`), después revertir en orden inverso y **por tabla/objeto explícito**, verificando que
+   no queden dependencias inesperadas.
+3. Si la migración falló a medias: no editar `_prisma_migrations` a mano sin revisar;
+   `prisma migrate resolve --rolled-back <migración>` tras confirmar que la base quedó en el
+   estado anterior (PostgreSQL revierte la transacción de la migración).
+4. Nunca se elimina ni edita una migración ya aplicada en un entorno compartido.
+
 ## 1. Orden de ejecución
 
 Prisma aplica las migraciones por nombre de carpeta (timestamp ascendente):

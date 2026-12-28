@@ -18,7 +18,8 @@
     "db:format": "prisma format",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "tsx --test test"
+    "test": "tsx --test test/backfill.test.ts test/research-compare.test.ts test/source-identity.test.ts",
+    "test:integration": "tsx --test test/integration"
   },
   "dependencies": {
     "@ai-sales/shared": "workspace:*",

@@ -66,6 +66,7 @@
 
 ## 6. Próximo paso
 
-Sprint 03 (Research & Enrichment): **Fase 1 completada** (modelo, migración aplicada, contratos y
-pruebas). Las fases 2–7 del plan (`docs/architecture/sprint-03-research-plan.md`) esperan aprobación.
+Sprint 03 (Research & Enrichment): **Fases 1 y 2 completadas** (modelo y migración aplicada;
+servicios de dominio de investigación y orquestador probados contra PostgreSQL real). Las fases 3–7
+del plan (`docs/architecture/sprint-03-research-plan.md`) esperan aprobación.
 Decisiones D1–D8 registradas en §12.2 del plan.

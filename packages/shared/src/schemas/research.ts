@@ -134,13 +134,18 @@ export function confidenceBand(confidence: number): 'HIGH' | 'MEDIUM' | 'LOW' {
   return 'LOW';
 }
 
-/** Invariantes de verificación que el backend debe imponer. */
+/**
+ * Invariantes de verificación que el backend debe imponer.
+ * `producer` indica quién origina el estado: la IA nunca puede marcar
+ * HUMAN_VERIFIED; una persona sí, al revisar.
+ */
 export function assertFindingInvariants(input: {
   kind: FindingKind;
   verificationStatus: VerificationStatus;
   reviewStatus: FindingReviewStatus;
   extractionMethod: ExtractionMethod;
   hasCorrection: boolean;
+  producer?: 'AI' | 'HUMAN' | 'IMPORT';
 }): void {
   if (input.kind === 'VERIFIED_FACT') {
     if (input.verificationStatus !== 'HUMAN_VERIFIED') {
@@ -156,8 +161,12 @@ export function assertFindingInvariants(input: {
   if ((input.reviewStatus === 'CORRECTED') !== input.hasCorrection) {
     throw new Error('El estado CORRECTED debe coincidir con la existencia de una corrección');
   }
-  if (input.extractionMethod === 'AI_EXTRACTION' && input.verificationStatus === 'HUMAN_VERIFIED' && !input.hasCorrection) {
-    throw new Error('La IA no puede asignar HUMAN_VERIFIED sin revisión humana');
+  if (
+    (input.producer ?? 'AI') === 'AI' &&
+    input.extractionMethod === 'AI_EXTRACTION' &&
+    input.verificationStatus === 'HUMAN_VERIFIED'
+  ) {
+    throw new Error('La IA no puede asignar HUMAN_VERIFIED');
   }
 }
 

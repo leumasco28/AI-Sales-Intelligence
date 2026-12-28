@@ -11,14 +11,21 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "node -e \"console.log('@ai-sales/workflows: la cola requiere Redis; se prueba en integración')\""
+    "test": "node -e \"console.log('@ai-sales/workflows: la cola requiere Redis; se prueba en integración')\"",
+    "test:integration": "tsx --test test/integration"
   },
   "dependencies": {
+    "@ai-sales/agents": "workspace:*",
+    "@ai-sales/ai-core": "workspace:*",
+    "@ai-sales/database": "workspace:*",
+    "@ai-sales/integrations": "workspace:*",
+    "@ai-sales/shared": "workspace:*",
     "bullmq": "^5.34.7",
     "ioredis": "^5.4.2"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",
+    "tsx": "^4.23.16",
     "typescript": "^5.7.2"
   }
 }

@@ -406,6 +406,21 @@ importers:
 
   packages/workflows:
     dependencies:
+      '@ai-sales/agents':
+        specifier: workspace:*
+        version: link:../agents
+      '@ai-sales/ai-core':
+        specifier: workspace:*
+        version: link:../ai-core
+      '@ai-sales/database':
+        specifier: workspace:*
+        version: link:../database
+      '@ai-sales/integrations':
+        specifier: workspace:*
+        version: link:../integrations
+      '@ai-sales/shared':
+        specifier: workspace:*
+        version: link:../shared
       bullmq:
         specifier: ^5.34.7
         version: 5.81.6
@@ -416,6 +431,9 @@ importers:
       '@types/node':
         specifier: ^22.10.5
         version: 22.20.8
+      tsx:
+        specifier: ^4.23.16
+        version: 4.23.16
       typescript:
         specifier: ^5.7.2
         version: 5.9.3

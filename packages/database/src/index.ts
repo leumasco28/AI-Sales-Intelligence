@@ -17,3 +17,6 @@ if (process.env.NODE_ENV !== 'production') {
 }
 
 export * from '@prisma/client';
+
+// Servicios de dominio de investigación (Sprint 03).
+export * from './research/index.js';

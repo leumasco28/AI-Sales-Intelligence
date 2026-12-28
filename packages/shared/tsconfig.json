@@ -2,7 +2,9 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "rootDir": "src",
-    "noEmit": true
+    "noEmit": true,
+    // `URL` se usa en la normalización de fuentes; existe en Node y en el navegador.
+    "lib": ["ES2023", "DOM"]
   },
   "include": ["src/**/*.ts"]
 }

@@ -2,6 +2,27 @@
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [No publicado] — Sprint 03 (Fase 2 completada)
+
+### Añadido
+- Servicios de dominio de investigación en `@ai-sales/database`: fuentes idempotentes (sin
+  sobrescribir evidencia original), hallazgos con evidencia múltiple y corroboración, revisión con
+  correcciones inmutables e historial, informes por ejecución, caché de IA aislada por organización,
+  ciclo de vida de `ResearchRun` (estado terminal único, cancelación cooperativa, estadísticas) y
+  comparación histórica entre ejecuciones.
+- Orquestador de una ejecución en `@ai-sales/workflows`: proveedores → fuentes normalizadas →
+  extracción IA validada → persistencia idempotente → informe → cierre, con cancelación entre pasos.
+- Documentación de identidad de fuentes (`docs/database/source-identity.md`) y procedimiento de
+  reversión segura sin `DROP ... CASCADE`.
+- FreeLLMAPI documentado como proveedor externo opcional **no verificado** contra el servicio real.
+
+### Corregido
+- Una fuente podía registrarse con la organización B apuntando a un prospecto de A: ahora se valida
+  la pertenencia del prospecto en el servicio.
+- Una corrección que elevaba un hallazgo a `VERIFIED_FACT` creaba un registro `PENDING`
+  contradictorio con el invariante: ahora nace `ACCEPTED` (revisado por una persona).
+- `packages/shared` no compilaba `URL` (faltaba el lib DOM en su tsconfig).
+
 ## [No publicado] — Sprint 03 (Fase 1 completada)
 
 ### Añadido
