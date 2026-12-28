@@ -112,6 +112,12 @@ export async function prospectRoutes(app: FastifyInstance): Promise<void> {
         researchReports: { orderBy: { createdAt: 'desc' }, take: 10 },
         approvals: { orderBy: { createdAt: 'desc' }, take: 10 },
         activities: { orderBy: { createdAt: 'desc' }, take: 20 },
+        // Historial de correcciones manuales (Fase 4 lo muestra en la revisión).
+        corrections: {
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+          include: { user: { select: { id: true, email: true } } },
+        },
       },
     });
     if (!prospect) throw new NotFoundError('Prospecto no encontrado');

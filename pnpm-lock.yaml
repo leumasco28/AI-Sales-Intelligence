@@ -237,6 +237,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@ai-sales/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
       react:
         specifier: ^18.3.1
         version: 18.3.1
@@ -265,6 +268,9 @@ importers:
       tailwindcss:
         specifier: ^3.4.17
         version: 3.4.19(tsx@4.23.16)
+      tsx:
+        specifier: ^4.19.2
+        version: 4.23.16
       typescript:
         specifier: ^5.7.2
         version: 5.9.3

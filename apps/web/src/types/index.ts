@@ -104,3 +104,82 @@ export interface CsvImportResult {
   failed: number;
   errors: Array<{ row: number; message: string }>;
 }
+
+// --- Sprint 02: campañas y discovery ---------------------------------------
+
+export interface SearchConfig {
+  providers: string[];
+  keywords: string[];
+  maxResultsPerProvider: number;
+  minConfidence: number;
+  includeCustomerProfile: boolean;
+}
+
+export interface CampaignLimits {
+  maxDiscoveryRuns: number;
+  maxCandidatesPerRun: number;
+  maxProspects: number;
+}
+
+export interface Campaign {
+  id: string;
+  name: string;
+  objective: string | null;
+  status: string;
+  targetIndustries: string[];
+  targetLocations: Array<{ country: string; city?: string }> | null;
+  customerProfile: Record<string, unknown> | null;
+  searchConfig: SearchConfig | null;
+  limits: CampaignLimits | null;
+  businessProfileId: string;
+  businessProfile?: { id: string; name: string } | null;
+  products?: Array<{ product: { id: string; name: string; active: boolean } }>;
+  prospectCount?: number;
+  discoveryRunCount?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DiscoveryRun {
+  id: string;
+  campaignId: string;
+  status: 'PENDING' | 'RUNNING' | 'SUCCEEDED' | 'PARTIAL' | 'FAILED' | 'CANCELLED';
+  providers: string[];
+  attempts: number;
+  foundCount: number;
+  createdCount: number;
+  enrichedCount: number;
+  duplicateCount: number;
+  invalidCount: number;
+  providerStats: unknown;
+  errorMessage: string | null;
+  cancelRequestedAt: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+  campaign?: { id: string; name: string };
+}
+
+export interface CampaignProspectLink {
+  campaignId: string;
+  prospectId: string;
+  reviewStatus: 'PENDING' | 'ACCEPTED' | 'DISCARDED';
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  discoveryProvider: string | null;
+  discoveryRunId: string | null;
+  sourceUrl: string | null;
+  retrievedAt: string;
+  prospect: Prospect & {
+    sources?: Array<{ id: string; url: string; providerId: string | null; accessedAt: string }>;
+    discoveryMeta?: unknown;
+  };
+}
+
+export interface ProspectCorrection {
+  id: string;
+  changes: Array<{ field: string; previousValue: unknown; newValue: unknown }>;
+  reason: string | null;
+  createdAt: string;
+  user?: { id: string; email: string } | null;
+}

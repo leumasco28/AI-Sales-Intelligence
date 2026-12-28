@@ -17,6 +17,8 @@ export const FREE_PROVIDER_IDS: readonly ProviderId[] = ['mock', 'csv'];
 export const searchConfigSchema = z.object({
   providers: z.array(providerIdSchema).min(1).default(['mock']),
   keywords: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
+  /** Términos que descartan un candidato (se comparan con nombre, sector y descripción). */
+  excludedKeywords: z.array(z.string().trim().min(1).max(100)).max(20).default([]),
   maxResultsPerProvider: z.number().int().min(1).max(500).default(50),
   minConfidence: z.number().min(0).max(1).default(0),
   includeCustomerProfile: z.boolean().default(true),

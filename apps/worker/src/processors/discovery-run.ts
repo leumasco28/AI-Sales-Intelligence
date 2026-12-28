@@ -22,6 +22,7 @@ import {
   computeEffectiveLimit,
   decideCandidate,
   dedupeBatch,
+  filterExcluded,
   mergeDiscoveryMeta,
   withTimeout,
   type ExistingProspect,
@@ -201,7 +202,15 @@ export async function processDiscoveryRun(job: Job<DiscoveryJobData>): Promise<v
     counters.foundCount = candidates.length;
 
     if (!cancelled && candidates.length > 0) {
-      cancelled = await persistCandidates(run.id, run.campaignId, organizationId, candidates, effectiveLimit, counters);
+      cancelled = await persistCandidates(
+        run.id,
+        run.campaignId,
+        organizationId,
+        candidates,
+        effectiveLimit,
+        searchConfig.excludedKeywords,
+        counters,
+      );
     }
 
     await closeRun(run.id, cancelled ? 'CANCELLED' : aggregateRunOutcome(stats), null, stats, counters);
@@ -263,9 +272,14 @@ async function persistCandidates(
   organizationId: string,
   candidates: NormalizedCompany[],
   limit: number,
+  excludedKeywords: string[],
   counters: RunCounters,
 ): Promise<boolean> {
-  const { unique, duplicatedInBatch } = dedupeBatch(candidates);
+  // Términos excluidos: se descartan antes de deduplicar y se cuentan como descartados.
+  const { kept, excluded } = filterExcluded(candidates, excludedKeywords);
+  counters.invalidCount += excluded;
+
+  const { unique, duplicatedInBatch } = dedupeBatch(kept);
   counters.duplicateCount += duplicatedInBatch;
 
   const batch = unique.slice(0, limit);

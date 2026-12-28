@@ -69,6 +69,33 @@ export function decideCandidate(
   return { candidate, dedupeKey, action: 'create', matchedProspectId: null, reviewNote: null };
 }
 
+/**
+ * Descarta candidatos que contengan algún término excluido en nombre, sector o
+ * descripción (comparación normalizada, sin acentos). Los términos vienen de la
+ * configuración de la campaña; el contenido del proveedor es texto no confiable.
+ */
+export function filterExcluded(
+  candidates: NormalizedCompany[],
+  excludedKeywords: readonly string[],
+): { kept: NormalizedCompany[]; excluded: number } {
+  const terms = excludedKeywords.map((term) => normalizeCompanyName(term)).filter(Boolean);
+  if (terms.length === 0) return { kept: candidates, excluded: 0 };
+
+  const kept: NormalizedCompany[] = [];
+  let excluded = 0;
+  for (const candidate of candidates) {
+    const haystack = normalizeCompanyName(
+      [candidate.companyName, candidate.industry ?? '', candidate.description ?? ''].join(' '),
+    );
+    if (terms.some((term) => haystack.includes(term))) {
+      excluded += 1;
+      continue;
+    }
+    kept.push(candidate);
+  }
+  return { kept, excluded };
+}
+
 /** Deduplica el lote conservando la primera aparición de cada clave. */
 export function dedupeBatch(candidates: NormalizedCompany[]): {
   unique: NormalizedCompany[];

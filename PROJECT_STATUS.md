@@ -23,7 +23,7 @@
 | 1 | Modelo de datos, migraciones, contratos TS, esquemas Zod y pruebas unitarias | ✅ Completada (30 pruebas unitarias) |
 | 2 | API de campañas y discovery (endpoints, idempotencia, revisión con correcciones) | ✅ Campaign API completada · ⏳ Discovery API pendiente |
 | 3 | Worker de discovery (cola, procesador, reintentos, estadísticas) | ✅ Completada (ejecución real con PostgreSQL/Redis pendiente de entorno) |
-| 4 | Frontend de campañas | ⏳ Pendiente |
+| 4 | Frontend de campañas | ✅ Completada (validación visual con datos reales pendiente de PostgreSQL) |
 | 5 | Pruebas de integración multi-tenant y cierre documental | ⏳ Pendiente |
 
 ## 3. Verificación del entorno (última ejecución)
@@ -31,7 +31,7 @@
 | Comprobación | Resultado |
 |---|---|
 | `pnpm -r typecheck` | ✅ 8/8 paquetes sin errores |
-| `pnpm -r test` | ✅ 55/55 (10 shared + 4 database + 7 integrations + 12 worker + 22 api) |
+| `pnpm -r test` | ✅ 63/63 (10 shared + 8 web + 4 database + 7 integrations + 12 worker + 22 api) |
 | `pnpm --filter @ai-sales/api test:integration` | ⚠️ 6 omitidas (PostgreSQL no disponible) |
 | `pnpm --filter @ai-sales/worker test:integration` | ⚠️ 2 omitidas (PostgreSQL no disponible) |
 | `prisma validate` / `prisma format` | ✅ Esquema válido y formateado |

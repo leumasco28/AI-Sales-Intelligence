@@ -2,6 +2,26 @@
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [No publicado] — Sprint 02 (Fase 4 completada)
+
+### Añadido
+- Frontend de Discovery: lista de campañas con filtros (estado, perfil), alta de campaña, detalle
+  con pestañas (Resumen, Configuración, Ejecuciones, Resultados, Revisión de prospectos).
+- Ejecuciones: inicio (mock/CSV), historial, estadísticas por proveedor, errores, cancelación y
+  refresco automático cada 3 s mientras haya ejecuciones activas (`usePolling`).
+- Resultados de discovery: candidatos con nombre, dominio, sector, ubicación, fuente y fecha, marca
+  de posible duplicado, filtro por ejecución y paginación.
+- Revisión de prospectos: detalle, evidencias, historial de correcciones, edición de datos,
+  aceptar/descartar con nota.
+- Helpers puros probados: `format.ts` (etiquetas de estado, fechas, duración, estadísticas de
+  proveedor) y `query.ts`; `usePermissions` deriva permisos de UI de la membresía.
+- Endpoint de detalle de prospecto incluye `corrections` con el usuario que corrigió.
+- Términos excluidos en `searchConfigSchema`, aplicados por el worker (`filterExcluded`).
+- 8 pruebas unitarias del frontend.
+
+### Cambiado
+- `apps/web` declara `@ai-sales/shared` como dependencia (usa reglas y roles compartidos).
+
 ## [No publicado] — Sprint 02 (Fase 3 completada)
 
 ### Añadido

@@ -10,6 +10,9 @@ import { ProfilesPage } from './pages/ProfilesPage';
 import { ProspectsPage } from './pages/ProspectsPage';
 import { ApprovalsPage } from './pages/ApprovalsPage';
 import { ActivitiesPage } from './pages/ActivitiesPage';
+import { CampaignsPage } from './pages/CampaignsPage';
+import { CampaignNewPage } from './pages/CampaignNewPage';
+import { CampaignDetailPage } from './pages/CampaignDetailPage';
 
 export function App(): JSX.Element {
   return (
@@ -24,6 +27,9 @@ export function App(): JSX.Element {
               <Route index element={<DashboardPage />} />
               <Route path="organizations" element={<OrganizationsPage />} />
               <Route path="profiles" element={<ProfilesPage />} />
+              <Route path="campaigns" element={<CampaignsPage />} />
+              <Route path="campaigns/new" element={<CampaignNewPage />} />
+              <Route path="campaigns/:campaignId" element={<CampaignDetailPage />} />
               <Route path="prospects" element={<ProspectsPage />} />
               <Route path="approvals" element={<ApprovalsPage />} />
               <Route path="activities" element={<ActivitiesPage />} />

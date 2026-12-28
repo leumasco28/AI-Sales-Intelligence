@@ -5,6 +5,7 @@ const NAV_ITEMS = [
   { to: '/', label: 'Panel', end: true },
   { to: '/organizations', label: 'Organizaciones' },
   { to: '/profiles', label: 'Perfiles y productos' },
+  { to: '/campaigns', label: 'Campañas' },
   { to: '/prospects', label: 'Prospectos' },
   { to: '/approvals', label: 'Aprobaciones' },
   { to: '/activities', label: 'Actividades' },
