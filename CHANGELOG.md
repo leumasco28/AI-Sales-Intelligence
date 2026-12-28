@@ -2,6 +2,23 @@
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [No publicado] — Sprint 02 (Fase 2 completada)
+
+### Añadido
+- Campaign API completa: listado paginado con filtros, creación, detalle, edición (PATCH), cambio
+  de estado con transiciones validadas y archivado (`DELETE`).
+- Asociación de campañas con `BusinessProfile` y productos vía `CampaignProduct` (reemplazo idempotente).
+- Configuración de `targetIndustries`, `targetLocations`, `customerProfile`, `searchConfig` y `limits`
+  validada con los esquemas compartidos.
+- Verificación de pertenencia de perfil y productos a la organización (404 si son ajenos).
+- Backfill de `normalizedName`/`dedupeKey` como lógica pura probada + script CLI, y
+  `docs/database/migration-sprint02.md` con el procedimiento y la detección de colisiones.
+- Pruebas: 6 unitarias del servicio de campañas, 4 del backfill y 2 de integración (omitidas sin PostgreSQL).
+
+### Cambiado
+- `ConflictError` acepta un código específico (`INVALID_CAMPAIGN_TRANSITION`, `SAME_CAMPAIGN_STATUS`).
+- `updateCampaignSchema` permite `null` para limpiar `customerProfile`, `searchConfig` y `limits`.
+
 ## [No publicado] — Sprint 02 (Fase 1 completada)
 
 ### Añadido

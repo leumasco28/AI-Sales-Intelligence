@@ -21,7 +21,7 @@
 | Fase | Alcance | Estado |
 |---|---|---|
 | 1 | Modelo de datos, migraciones, contratos TS, esquemas Zod y pruebas unitarias | ✅ Completada (30 pruebas unitarias) |
-| 2 | API de campañas y discovery (endpoints, idempotencia, revisión con correcciones) | ⏳ Pendiente de aprobación |
+| 2 | API de campañas y discovery (endpoints, idempotencia, revisión con correcciones) | ✅ Campaign API completada · ⏳ Discovery API pendiente |
 | 3 | Worker de discovery (cola, procesador, reintentos, estadísticas) | ⏳ Pendiente |
 | 4 | Frontend de campañas | ⏳ Pendiente |
 | 5 | Pruebas de integración multi-tenant y cierre documental | ⏳ Pendiente |
@@ -31,8 +31,8 @@
 | Comprobación | Resultado |
 |---|---|
 | `pnpm -r typecheck` | ✅ 8/8 paquetes sin errores |
-| `pnpm -r test` | ✅ 30/30 (10 shared + 7 integrations + 13 api) |
-| `pnpm --filter @ai-sales/api test:integration` | ⚠️ 3 omitidas (PostgreSQL no disponible) |
+| `pnpm -r test` | ✅ 40/40 (10 shared + 4 database + 7 integrations + 19 api) |
+| `pnpm --filter @ai-sales/api test:integration` | ⚠️ 5 omitidas (PostgreSQL no disponible) |
 | `prisma validate` / `prisma format` | ✅ Esquema válido y formateado |
 | `prisma migrate diff` (offline) | ✅ 2 migraciones generadas |
 | `prisma migrate deploy` contra PostgreSQL | ❌ No ejecutado (Docker no instalado) |

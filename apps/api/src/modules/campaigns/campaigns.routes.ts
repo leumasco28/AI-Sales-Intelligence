@@ -1,103 +1,108 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { updateCampaignStatusSchema } from '@ai-sales/shared';
-import { NotFoundError } from '../../lib/errors.js';
+import {
+  campaignStatusSchema,
+  createCampaignSchema,
+  paginationQuerySchema,
+  updateCampaignSchema,
+  updateCampaignStatusSchema,
+} from '@ai-sales/shared';
 import { parse } from '../../lib/http.js';
-import { toInputJson } from '../../lib/json.js';
 import { membershipOf, requireMembership } from '../../middleware/tenant.js';
+import {
+  archiveCampaign,
+  changeCampaignStatus,
+  createCampaign,
+  findCampaign,
+  updateCampaign,
+} from './campaigns.service.js';
 
-// Esquema heredado de la API actual. En la Fase 2 se reemplaza por el contrato
-// compartido `createCampaignSchema` (industrias, ubicaciones, searchConfig, limits).
-const legacyCreateCampaignSchema = z.object({
-  businessProfileId: z.string().uuid(),
-  name: z.string().trim().min(2).max(150),
-  objective: z.string().max(5000).optional(),
-  targetSegment: z.record(z.unknown()).optional(),
-  location: z.record(z.unknown()).optional(),
+const listQuerySchema = paginationQuerySchema.extend({
+  status: campaignStatusSchema.optional(),
+  search: z.string().trim().max(200).optional(),
+  businessProfileId: z.string().uuid().optional(),
 });
+
+const idParamsSchema = z.object({ organizationId: z.string().uuid(), campaignId: z.string().uuid() });
 
 export async function campaignRoutes(app: FastifyInstance): Promise<void> {
   const base = '/:organizationId/campaigns';
 
+  // El organizationId SIEMPRE proviene de la ruta validada y de la membresía,
+  // nunca del cuerpo de la petición.
   app.get(base, { preHandler: [requireMembership('VIEWER')] }, async (request, reply) => {
     const membership = membershipOf(request);
-    const campaigns = await app.prisma.campaign.findMany({
-      where: { organizationId: membership.organizationId },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        businessProfile: { select: { id: true, name: true } },
-        _count: { select: { prospects: true } },
-      },
-    });
-    return reply.send(
-      campaigns.map(({ _count, ...campaign }) => ({ ...campaign, prospectCount: _count.prospects })),
-    );
+    const query = parse(listQuerySchema, request.query);
+
+    const where = {
+      organizationId: membership.organizationId,
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.businessProfileId ? { businessProfileId: query.businessProfileId } : {}),
+      ...(query.search ? { name: { contains: query.search, mode: 'insensitive' as const } } : {}),
+    };
+
+    const [items, total] = await Promise.all([
+      app.prisma.campaign.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+        include: {
+          businessProfile: { select: { id: true, name: true } },
+          _count: { select: { prospects: true, discoveryRuns: true, products: true } },
+        },
+      }),
+      app.prisma.campaign.count({ where }),
+    ]);
+
+    return reply.send({ items, total, page: query.page, pageSize: query.pageSize });
   });
 
   app.post(base, { preHandler: [requireMembership('MANAGER')] }, async (request, reply) => {
     const membership = membershipOf(request);
-    const input = parse(legacyCreateCampaignSchema, request.body);
-
-    const profile = await app.prisma.businessProfile.findFirst({
-      where: { id: input.businessProfileId, organizationId: membership.organizationId },
-      select: { id: true },
-    });
-    if (!profile) throw new NotFoundError('Perfil comercial no encontrado');
-
-    const campaign = await app.prisma.campaign.create({
-      data: {
-        organizationId: membership.organizationId,
-        businessProfileId: input.businessProfileId,
-        name: input.name,
-        objective: input.objective,
-        targetSegment: toInputJson(input.targetSegment),
-        location: toInputJson(input.location),
-      },
-    });
+    const input = parse(createCampaignSchema, request.body);
+    const campaign = await createCampaign(app, membership.organizationId, input);
     return reply.code(201).send(campaign);
   });
 
   app.get(`${base}/:campaignId`, { preHandler: [requireMembership('VIEWER')] }, async (request, reply) => {
     const membership = membershipOf(request);
-    const { campaignId } = request.params as { campaignId: string };
-
-    const campaign = await app.prisma.campaign.findFirst({
-      where: { id: campaignId, organizationId: membership.organizationId },
-      include: {
-        businessProfile: true,
-        prospects: { include: { prospect: true }, take: 200 },
-        agentRuns: { orderBy: { createdAt: 'desc' }, take: 20 },
-      },
-    });
-    if (!campaign) throw new NotFoundError('Campaña no encontrada');
+    const { campaignId } = parse(idParamsSchema, request.params);
+    const campaign = await findCampaign(app, membership.organizationId, campaignId);
     return reply.send(campaign);
   });
 
-  app.patch(`${base}/:campaignId/status`, { preHandler: [requireMembership('MANAGER')] }, async (request, reply) => {
+  app.patch(`${base}/:campaignId`, { preHandler: [requireMembership('MANAGER')] }, async (request, reply) => {
     const membership = membershipOf(request);
-    const { campaignId } = request.params as { campaignId: string };
-    const input = parse(updateCampaignStatusSchema, request.body);
-
-    const existing = await app.prisma.campaign.findFirst({
-      where: { id: campaignId, organizationId: membership.organizationId },
-    });
-    if (!existing) throw new NotFoundError('Campaña no encontrada');
-
-    const campaign = await app.prisma.campaign.update({
-      where: { id: existing.id },
-      data: { status: input.status },
-    });
-
-    await app.prisma.activity.create({
-      data: {
-        organizationId: membership.organizationId,
-        userId: request.user.sub,
-        activityType: 'CAMPAIGN_STATUS_CHANGED',
-        description: `Campaña "${campaign.name}": ${existing.status} → ${campaign.status}`,
-        metadata: { campaignId: campaign.id, from: existing.status, to: campaign.status },
-      },
-    });
-
+    const { campaignId } = parse(idParamsSchema, request.params);
+    const input = parse(updateCampaignSchema, request.body);
+    const campaign = await updateCampaign(app, membership.organizationId, campaignId, input);
     return reply.send(campaign);
+  });
+
+  app.patch(
+    `${base}/:campaignId/status`,
+    { preHandler: [requireMembership('MANAGER')] },
+    async (request, reply) => {
+      const membership = membershipOf(request);
+      const { campaignId } = parse(idParamsSchema, request.params);
+      const input = parse(updateCampaignStatusSchema, request.body);
+      const campaign = await changeCampaignStatus(
+        app,
+        membership.organizationId,
+        campaignId,
+        request.user.sub,
+        input.status,
+      );
+      return reply.send(campaign);
+    },
+  );
+
+  // DELETE = archivar: borra si es seguro, si no conserva el historial.
+  app.delete(`${base}/:campaignId`, { preHandler: [requireMembership('MANAGER')] }, async (request, reply) => {
+    const membership = membershipOf(request);
+    const { campaignId } = parse(idParamsSchema, request.params);
+    const result = await archiveCampaign(app, membership.organizationId, campaignId, request.user.sub);
+    return reply.send(result);
   });
 }

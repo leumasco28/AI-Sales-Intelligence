@@ -35,8 +35,8 @@ export class NotFoundError extends AppError {
 }
 
 export class ConflictError extends AppError {
-  constructor(message = 'El recurso ya existe o entra en conflicto con otro') {
-    super(409, 'CONFLICT', message);
+  constructor(message = 'El recurso ya existe o entra en conflicto con otro', code = 'CONFLICT') {
+    super(409, code, message);
   }
 }
 

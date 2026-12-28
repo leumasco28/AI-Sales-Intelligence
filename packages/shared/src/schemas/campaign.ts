@@ -26,6 +26,12 @@ export type CreateCampaignInput = z.infer<typeof createCampaignSchema>;
 export const updateCampaignSchema = createCampaignSchema
   .omit({ businessProfileId: true })
   .partial()
+  .extend({
+    // Semántica PATCH: ausente = sin cambios; null = limpiar; valor = reemplazar.
+    customerProfile: z.record(z.unknown()).nullable().optional(),
+    searchConfig: searchConfigSchema.nullable().optional(),
+    limits: campaignLimitsSchema.nullable().optional(),
+  })
   .refine((value) => Object.keys(value).length > 0, {
     message: 'Debe enviar al menos un campo',
   });
