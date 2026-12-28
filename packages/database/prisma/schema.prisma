@@ -115,6 +115,61 @@ enum ReviewStatus {
   DISCARDED
 }
 
+// Sprint 03: investigación y enriquecimiento.
+// Estados independientes de DiscoveryRun (decisión D2: no unificar dominios distintos).
+enum ResearchRunStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+enum FindingKind {
+  VERIFIED_FACT
+  SOURCE_REPORTED
+  AI_INTERPRETATION
+  HYPOTHESIS
+  MISSING
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  CORROBORATED
+  HUMAN_VERIFIED
+  REJECTED
+}
+
+enum FindingReviewStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  CORRECTED
+}
+
+enum ExtractionMethod {
+  MANUAL
+  CSV_IMPORT
+  AI_EXTRACTION
+  RULE
+}
+
+enum ResearchSourceKind {
+  MANUAL_NOTE
+  CSV_IMPORT
+  USER_URL
+  COMPANY_WEBSITE
+  SEARCH_API
+  DIRECTORY
+}
+
+enum DataSubjectType {
+  COMPANY
+  PERSON
+  MIXED
+}
+
 // ---------------------------------------------------------------------------
 // Identidad y tenancy
 // ---------------------------------------------------------------------------
@@ -127,19 +182,23 @@ model Organization {
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  memberships         Membership[]
-  businessProfiles    BusinessProfile[]
-  products            Product[]
-  campaigns           Campaign[]
-  prospects           Prospect[]
-  contacts            Contact[]
-  sources             Source[]
-  researchReports     ResearchReport[]
-  agentRuns           AgentRun[]
-  approvals           Approval[]
-  activities          Activity[]
-  discoveryRuns       DiscoveryRun[]
-  prospectCorrections ProspectCorrection[]
+  memberships                Membership[]
+  businessProfiles           BusinessProfile[]
+  products                   Product[]
+  campaigns                  Campaign[]
+  prospects                  Prospect[]
+  contacts                   Contact[]
+  sources                    Source[]
+  researchReports            ResearchReport[]
+  agentRuns                  AgentRun[]
+  approvals                  Approval[]
+  activities                 Activity[]
+  discoveryRuns              DiscoveryRun[]
+  prospectCorrections        ProspectCorrection[]
+  researchRuns               ResearchRun[]
+  researchFindings           ResearchFinding[]
+  researchFindingCorrections ResearchFindingCorrection[]
+  aiInvocations              AiInvocation[]
 
   @@map("organizations")
 }
@@ -154,11 +213,13 @@ model User {
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   memberships             Membership[]
-  approvals               Approval[]           @relation("ApprovalReviewer")
+  approvals               Approval[]                  @relation("ApprovalReviewer")
   activities              Activity[]
   refreshTokens           RefreshToken[]
-  campaignProspectReviews CampaignProspect[]   @relation("CampaignProspectReviewer")
+  campaignProspectReviews CampaignProspect[]          @relation("CampaignProspectReviewer")
   prospectCorrections     ProspectCorrection[]
+  findingsReviewed        ResearchFinding[]           @relation("FindingReviewer")
+  findingCorrections      ResearchFindingCorrection[]
 
   @@map("users")
 }
@@ -264,6 +325,8 @@ model Campaign {
   agentRuns       AgentRun[]
   products        CampaignProduct[]
   discoveryRuns   DiscoveryRun[]
+  researchConfig  Json?              @map("research_config")
+  researchRuns    ResearchRun[]
 
   @@index([organizationId])
   @@map("campaigns")
@@ -301,6 +364,8 @@ model Prospect {
   approvals         Approval[]
   activities        Activity[]
   corrections       ProspectCorrection[]
+  researchRuns      ResearchRun[]
+  findings          ResearchFinding[]
 
   @@unique([organizationId, dedupeKey])
   @@index([organizationId])
@@ -352,9 +417,16 @@ model Contact {
   createdAt               DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  prospect     Prospect     @relation(fields: [prospectId], references: [id], onDelete: Cascade)
-  approvals    Approval[]
+  organization    Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  prospect        Prospect        @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  approvals       Approval[]
+  // Cumplimiento (Ley 1581): un contacto nominativo es dato personal.
+  // Estos campos NO autorizan marketing (decisión D3: sin comunicaciones en Sprint 03).
+  legalBasis      String?         @map("legal_basis") @db.VarChar(50)
+  purpose         String?         @db.VarChar(50)
+  doNotContact    Boolean         @default(false) @map("do_not_contact")
+  lastVerifiedAt  DateTime?       @map("last_verified_at") @db.Timestamptz(6)
+  dataSubjectType DataSubjectType @default(PERSON) @map("data_subject_type")
 
   @@index([prospectId])
   @@index([organizationId])
@@ -362,21 +434,31 @@ model Contact {
 }
 
 model Source {
-  id              String   @id @default(uuid()) @db.Uuid
-  organizationId  String   @map("organization_id") @db.Uuid
-  prospectId      String   @map("prospect_id") @db.Uuid
+  id              String              @id @default(uuid()) @db.Uuid
+  organizationId  String              @map("organization_id") @db.Uuid
+  prospectId      String              @map("prospect_id") @db.Uuid
   url             String
-  sourceType      String?  @map("source_type") @db.VarChar(50)
+  sourceType      String?             @map("source_type") @db.VarChar(50)
   // Proveedor y clave de origen para idempotencia: la misma URL de un mismo
   // proveedor no se registra dos veces por el mismo prospecto.
-  providerId      String?  @map("provider_id") @db.VarChar(50)
-  sourceKey       String?  @map("source_key") @db.VarChar(300)
+  providerId      String?             @map("provider_id") @db.VarChar(50)
+  sourceKey       String              @map("source_key") @db.VarChar(300)
+  sourceKind      ResearchSourceKind? @map("source_kind")
+  contentHash     String?             @map("content_hash") @db.VarChar(64)
+  httpStatus      Int?                @map("http_status")
+  contentType     String?             @map("content_type") @db.VarChar(100)
+  excerpt         String?
   title           String?
-  evidenceSummary String?  @map("evidence_summary")
-  accessedAt      DateTime @default(now()) @map("accessed_at") @db.Timestamptz(6)
+  evidenceSummary String?             @map("evidence_summary")
+  accessedAt      DateTime            @default(now()) @map("accessed_at") @db.Timestamptz(6)
+  // Retención (D6): 180 días por defecto es un ajuste operativo inicial, no una exigencia legal.
+  retentionUntil  DateTime?           @map("retention_until") @db.Timestamptz(6)
+  purgedAt        DateTime?           @map("purged_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  prospect     Prospect     @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  organization    Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  prospect        Prospect                  @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  findings        ResearchFinding[]
+  findingEvidence ResearchFindingEvidence[]
 
   @@unique([prospectId, sourceKey])
   @@index([prospectId])
@@ -385,18 +467,28 @@ model Source {
 }
 
 model ResearchReport {
-  id             String   @id @default(uuid()) @db.Uuid
-  organizationId String   @map("organization_id") @db.Uuid
-  prospectId     String   @map("prospect_id") @db.Uuid
+  id             String              @id @default(uuid()) @db.Uuid
+  organizationId String              @map("organization_id") @db.Uuid
+  prospectId     String              @map("prospect_id") @db.Uuid
   summary        String?
   findings       Json?
-  potentialNeeds Json?    @map("potential_needs")
+  potentialNeeds Json?               @map("potential_needs")
   evidence       Json?
   uncertainties  Json?
-  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  // Sprint 03: vínculo con la ejecución de investigación y estado de revisión.
+  // updatedAt es nullable con default para que la migración funcione con filas existentes.
+  researchRunId  String?             @unique @map("research_run_id") @db.Uuid
+  confidence     Float?
+  missingInfo    Json?               @map("missing_info")
+  reviewStatus   FindingReviewStatus @default(PENDING) @map("review_status")
+  reviewedBy     String?             @map("reviewed_by") @db.Uuid
+  reviewedAt     DateTime?           @map("reviewed_at") @db.Timestamptz(6)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime?           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   prospect     Prospect     @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  researchRun  ResearchRun? @relation(fields: [researchRunId], references: [id], onDelete: SetNull)
 
   @@index([prospectId])
   @@index([organizationId])
@@ -554,4 +646,159 @@ model ProspectCorrection {
   @@index([prospectId, createdAt])
   @@index([organizationId])
   @@map("prospect_corrections")
+}
+
+// ---------------------------------------------------------------------------
+// Sprint 03: Research & Enrichment
+// ---------------------------------------------------------------------------
+
+// Una ejecución de investigación. Es la unidad de idempotencia y de estadísticas.
+// D5: la investigación NO cambia Prospect.status; el ciclo vive aquí.
+model ResearchRun {
+  id                String            @id @default(uuid()) @db.Uuid
+  organizationId    String            @map("organization_id") @db.Uuid
+  prospectId        String            @map("prospect_id") @db.Uuid
+  campaignId        String?           @map("campaign_id") @db.Uuid
+  idempotencyKey    String            @map("idempotency_key") @db.VarChar(200)
+  status            ResearchRunStatus @default(PENDING)
+  providers         String[]          @default([]) @db.VarChar(50)
+  config            Json?
+  // La entrada se persiste aquí; el job de BullMQ solo lleva ids.
+  inputNotes        String?           @map("input_notes")
+  inputCsv          String?           @map("input_csv")
+  aiProvider        String?           @map("ai_provider") @db.VarChar(100)
+  aiModel           String?           @map("ai_model") @db.VarChar(150)
+  bullJobId         String?           @map("bull_job_id") @db.VarChar(100)
+  attempts          Int               @default(0)
+  sourcesCount      Int               @default(0) @map("sources_count")
+  findingsCount     Int               @default(0) @map("findings_count")
+  missingCount      Int               @default(0) @map("missing_count")
+  aiCalls           Int               @default(0) @map("ai_calls")
+  tokensInput       Int?              @map("tokens_input")
+  tokensOutput      Int?              @map("tokens_output")
+  providerStats     Json?             @map("provider_stats")
+  errorMessage      String?           @map("error_message")
+  cancelRequestedAt DateTime?         @map("cancel_requested_at") @db.Timestamptz(6)
+  startedAt         DateTime?         @map("started_at") @db.Timestamptz(6)
+  finishedAt        DateTime?         @map("finished_at") @db.Timestamptz(6)
+  createdBy         String?           @map("created_by") @db.Uuid
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  prospect     Prospect          @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  campaign     Campaign?         @relation(fields: [campaignId], references: [id], onDelete: SetNull)
+  findings     ResearchFinding[]
+  report       ResearchReport?
+  invocations  AiInvocation[]
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([prospectId, createdAt])
+  @@index([organizationId, status])
+  @@index([campaignId, createdAt])
+  @@map("research_runs")
+}
+
+// Hallazgo de investigación: afirmación tipada con evidencia y confianza.
+// Los datos originales no se sobrescriben: las correcciones crean un hallazgo nuevo
+// con supersedesId y registran ResearchFindingCorrection.
+model ResearchFinding {
+  id                 String              @id @default(uuid()) @db.Uuid
+  organizationId     String              @map("organization_id") @db.Uuid
+  researchRunId      String              @map("research_run_id") @db.Uuid
+  prospectId         String              @map("prospect_id") @db.Uuid
+  sourceId           String?             @map("source_id") @db.Uuid
+  findingKey         String              @map("finding_key") @db.VarChar(128)
+  category           String              @db.VarChar(40)
+  claim              String
+  kind               FindingKind
+  confidence         Float               @db.Real
+  verificationStatus VerificationStatus  @default(UNVERIFIED) @map("verification_status")
+  extractionMethod   ExtractionMethod    @map("extraction_method")
+  evidenceQuote      String?             @map("evidence_quote")
+  contentHash        String?             @map("content_hash") @db.VarChar(64)
+  reviewStatus       FindingReviewStatus @default(PENDING) @map("review_status")
+  reviewedBy         String?             @map("reviewed_by") @db.Uuid
+  reviewedAt         DateTime?           @map("reviewed_at") @db.Timestamptz(6)
+  reviewNote         String?             @map("review_note")
+  supersedesId       String?             @map("supersedes_id") @db.Uuid
+  metadata           Json?
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  researchRun  ResearchRun                 @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+  prospect     Prospect                    @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  source       Source?                     @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+  reviewer     User?                       @relation("FindingReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+  supersedes   ResearchFinding?            @relation("FindingSupersedes", fields: [supersedesId], references: [id], onDelete: SetNull)
+  supersededBy ResearchFinding[]           @relation("FindingSupersedes")
+  corrections  ResearchFindingCorrection[]
+  evidence     ResearchFindingEvidence[]
+
+  @@unique([researchRunId, findingKey])
+  @@index([prospectId, createdAt])
+  @@index([organizationId, reviewStatus])
+  @@map("research_findings")
+}
+
+// Trazabilidad de cada corrección: valores anterior/nuevo, usuario, fecha y motivo.
+model ResearchFindingCorrection {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  findingId      String   @map("finding_id") @db.Uuid
+  correctedBy    String?  @map("corrected_by") @db.Uuid
+  changes        Json
+  reason         String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  finding      ResearchFinding @relation(fields: [findingId], references: [id], onDelete: Cascade)
+  user         User?           @relation(fields: [correctedBy], references: [id], onDelete: SetNull)
+
+  @@index([findingId, createdAt])
+  @@index([organizationId])
+  @@map("research_finding_corrections")
+}
+
+// Evidencia por hallazgo: permite corroborar una misma afirmación con fuentes distintas.
+model ResearchFindingEvidence {
+  id          String   @id @default(uuid()) @db.Uuid
+  findingId   String   @map("finding_id") @db.Uuid
+  sourceId    String?  @map("source_id") @db.Uuid
+  quote       String?
+  contentHash String?  @map("content_hash") @db.VarChar(64)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  finding ResearchFinding @relation(fields: [findingId], references: [id], onDelete: Cascade)
+  source  Source?         @relation(fields: [sourceId], references: [id], onDelete: SetNull)
+
+  @@unique([findingId, sourceId])
+  @@map("research_finding_evidence")
+}
+
+// Registro de cada llamada al modelo: tokens, coste y caché por hash de entrada.
+// La caché se consulta SIEMPRE filtrando por organización: nunca cruza tenants.
+model AiInvocation {
+  id             String   @id @default(uuid()) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  researchRunId  String?  @map("research_run_id") @db.Uuid
+  provider       String   @db.VarChar(50)
+  model          String   @db.VarChar(150)
+  purpose        String   @db.VarChar(50)
+  inputHash      String   @map("input_hash") @db.VarChar(64)
+  outputJson     Json?    @map("output_json")
+  status         String   @db.VarChar(30)
+  tokensInput    Int?     @map("tokens_input")
+  tokensOutput   Int?     @map("tokens_output")
+  durationMs     Int?     @map("duration_ms")
+  errorMessage   String?  @map("error_message")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  researchRun  ResearchRun? @relation(fields: [researchRunId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, inputHash])
+  @@index([organizationId, createdAt])
+  @@map("ai_invocations")
 }

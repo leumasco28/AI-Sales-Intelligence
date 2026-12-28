@@ -29,6 +29,8 @@ export class OpenRouterProvider implements AiProvider {
         messages: request.messages,
         temperature: request.temperature,
         max_tokens: request.maxTokens,
+        // OpenRouter reenvía este campo a los modelos que soportan modo JSON.
+        response_format: request.responseFormat === 'json' ? { type: 'json_object' } : undefined,
       }),
     });
 

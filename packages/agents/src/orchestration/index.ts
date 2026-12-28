@@ -1,8 +1,8 @@
 import type { AiProvider } from '@ai-sales/ai-core';
 import type { AgentType } from '../contracts.js';
 import {
-  researchInputSchema,
-  researchOutputSchema,
+  researchAgentInputSchema,
+  researchExtractionOutputSchema,
   qualificationInputSchema,
   qualificationOutputSchema,
   strategyInputSchema,
@@ -30,8 +30,8 @@ export async function executeAgent(
 ): Promise<OrchestrationResult> {
   switch (agentType) {
     case 'RESEARCH': {
-      const parsed = researchInputSchema.parse(input);
-      const output = researchOutputSchema.parse(await runResearchAgent(provider, parsed));
+      const parsed = researchAgentInputSchema.parse(input);
+      const output = researchExtractionOutputSchema.parse(await runResearchAgent(provider, parsed));
       return { agentType, provider: provider.id, model: provider.model, output };
     }
     case 'QUALIFICATION': {

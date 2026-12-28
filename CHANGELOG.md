@@ -2,6 +2,32 @@
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [No publicado] — Sprint 03 (Fase 1 completada)
+
+### Añadido
+- Esquema Prisma de Sprint 03: enums `ResearchRunStatus`, `FindingKind`, `VerificationStatus`,
+  `FindingReviewStatus`, `ExtractionMethod`, `ResearchSourceKind`, `DataSubjectType`; modelos
+  `ResearchRun`, `ResearchFinding`, `ResearchFindingCorrection`, `ResearchFindingEvidence` y
+  `AiInvocation`; ampliaciones de `Source`, `ResearchReport`, `Contact`, `Campaign`, `Prospect`,
+  `User` y `Organization`.
+- Migración `20261228230000_sprint03_research_enrichment` aplicada en PostgreSQL 16 real con datos
+  existentes (33 organizaciones, 16 prospectos y 3 fuentes conservados), con backfill de `source_key`
+  y `CHECK` de `confidence`.
+- Contratos Zod en `@ai-sales/shared` (`researchConfigSchema`, `createResearchRunSchema`,
+  `reviewFindingSchema`, retención, estados y `assertFindingInvariants`).
+- Contrato canónico del agente de investigación (D8) en `@ai-sales/agents`:
+  `researchAgentInputSchema`, `researchExtractionOutputSchema` y `assertAiExtractionAllowed`
+  (la IA no puede emitir `VERIFIED_FACT` ni `HYPOTHESIS`).
+- Proveedores de investigación en `@ai-sales/integrations` (manual, CSV, mock y `user-url`
+  deshabilitado con controles de URL) más registro de proveedores.
+- `MockProvider` rediseñado con escenarios conformes e inválidos (D7); `FreeLLMAPIProvider`
+  (id propio, coexiste con OpenRouter); OpenRouter envía `response_format` en JSON.
+- Seed idempotente de demostración con Café El Regio y KMuffis (datos de ejemplo, no del motor).
+
+### Cambiado
+- `researchInputSchema`/`researchOutputSchema` se sustituyen por el contrato canónico único.
+- Scripts de pruebas de `shared`, `agents` y `ai-core` dejan de ser placeholders.
+
 ## [No publicado] — Sprint 03 (planificación)
 
 ### Añadido

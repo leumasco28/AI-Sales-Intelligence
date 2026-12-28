@@ -4,3 +4,4 @@
  * el módulo legado de búsqueda se consolidó en `./discovery` para no mantener dos contratos.
  */
 export * from './discovery/index.js';
+export * from './research/index.js';

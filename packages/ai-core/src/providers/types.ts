@@ -36,7 +36,7 @@ export interface AiProvider {
 }
 
 export interface AiProviderConfig {
-  provider: 'mock' | 'ollama' | 'openrouter';
+  provider: 'mock' | 'ollama' | 'openrouter' | 'freellmapi';
   model?: string;
   baseUrl?: string;
   apiKey?: string;

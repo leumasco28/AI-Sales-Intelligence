@@ -29,25 +29,80 @@ export const discoveryOutputSchema = z.object({
 export type DiscoveryOutput = z.infer<typeof discoveryOutputSchema>;
 
 // --- Research ----------------------------------------------------------------
+// Contrato CANÓNICO único (D8): el pipeline consume este esquema normalizado.
+// Los adaptadores de proveedor pueden tener esquemas internos, pero no un contrato paralelo.
 
-export const researchInputSchema = z.object({
-  organizationId: z.string().uuid(),
-  prospectId: z.string().uuid(),
-  availableSources: z.array(z.object({ url: z.string().url(), content: z.string().max(50_000) })),
+export const researchAgentInputSchema = z.object({
+  businessProfile: z.object({
+    name: z.string(),
+    description: z.string().nullable(),
+    valueProposition: z.string().nullable(),
+  }),
+  prospect: z.object({
+    companyName: z.string(),
+    domain: z.string().nullable(),
+    city: z.string().nullable(),
+    country: z.string().nullable(),
+    industry: z.string().nullable(),
+  }),
+  focusAreas: z.array(z.string()).default([]),
+  // Las fuentes se referencian por ÍNDICE: el modelo nunca inventa URLs.
+  sources: z.array(
+    z.object({
+      index: z.number().int().min(0),
+      url: z.string().nullable(),
+      title: z.string().nullable(),
+      content: z.string().max(50_000),
+    }),
+  ),
 });
 
-export type ResearchInput = z.infer<typeof researchInputSchema>;
+export type ResearchAgentInput = z.infer<typeof researchAgentInputSchema>;
 
-export const researchOutputSchema = z.object({
-  companyProfile: z.string().max(5000),
-  economicActivity: z.string().max(1000).nullable(),
-  productsAndServices: z.array(z.string().max(300)),
-  potentialNeeds: z.array(z.string().max(300)),
-  evidence: z.array(z.object({ claim: z.string().max(500), sourceUrl: z.string().url().nullable() })),
-  notFound: z.array(z.string().max(300)),
+/** Salida de extracción: la IA NUNCA puede emitir VERIFIED_FACT ni HYPOTHESIS. */
+export const researchExtractionOutputSchema = z.object({
+  summary: z.string().max(5000),
+  fitAssessment: z.object({
+    level: z.enum(['HIGH', 'MEDIUM', 'LOW', 'UNKNOWN']),
+    rationale: z.string().max(1000),
+  }),
+  findings: z
+    .array(
+      z.object({
+        category: z.enum(['ACTIVITY', 'SECTOR', 'SIZE', 'LOCATION', 'PRODUCTS', 'NEEDS', 'BUYING_SIGNALS']),
+        claim: z.string().min(3).max(500),
+        kind: z.enum(['SOURCE_REPORTED', 'AI_INTERPRETATION', 'MISSING']),
+        confidence: z.number().min(0).max(1),
+        sourceIndex: z.number().int().min(0).nullable(),
+        evidenceQuote: z.string().max(500).nullable(),
+      }),
+    )
+    .max(100),
+  missing: z.array(z.string().max(300)).max(50),
 });
 
-export type ResearchOutput = z.infer<typeof researchOutputSchema>;
+export type ResearchExtractionOutput = z.infer<typeof researchExtractionOutputSchema>;
+
+/**
+ * Valida la salida de la IA contra el contrato y contra las reglas de origen:
+ * la IA no puede atribuirse tipos reservados al humano ni referenciar fuentes inexistentes.
+ */
+export function assertAiExtractionAllowed(
+  output: ResearchExtractionOutput,
+  sourceCount: number,
+): void {
+  for (const finding of output.findings) {
+    if (finding.kind !== 'SOURCE_REPORTED' && finding.kind !== 'AI_INTERPRETATION' && finding.kind !== 'MISSING') {
+      throw new Error(`La IA no puede emitir hallazgos de tipo ${String(finding.kind)}`);
+    }
+    if (finding.sourceIndex !== null && finding.sourceIndex >= sourceCount) {
+      throw new Error(`Hallazgo con sourceIndex ${finding.sourceIndex} inexistente (${sourceCount} fuentes)`);
+    }
+    if (finding.kind === 'SOURCE_REPORTED' && finding.sourceIndex === null) {
+      throw new Error('SOURCE_REPORTED requiere una fuente referenciada');
+    }
+  }
+}
 
 // --- Qualification -----------------------------------------------------------
 
@@ -62,7 +117,7 @@ export const qualificationInputSchema = z.object({
     industry: z.string().nullable(),
     city: z.string().nullable(),
   }),
-  research: researchOutputSchema,
+  research: researchExtractionOutputSchema,
 });
 
 export type QualificationInput = z.infer<typeof qualificationInputSchema>;

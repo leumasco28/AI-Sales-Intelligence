@@ -11,7 +11,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "node -e \"console.log('@ai-sales/agents: sin pruebas unitarias todavía')\""
+    "test": "tsx --test test"
   },
   "dependencies": {
     "@ai-sales/ai-core": "workspace:*",
@@ -19,6 +19,7 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "tsx": "^4.23.16",
     "typescript": "^5.7.2"
   }
 }

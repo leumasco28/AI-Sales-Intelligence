@@ -66,6 +66,6 @@
 
 ## 6. Próximo paso
 
-Sprint 03 (Research & Enrichment) **en planificación**: el plan está en
-`docs/architecture/sprint-03-research-plan.md` (v1.1, auditado) y espera aprobación del usuario y de
-las decisiones D1–D7 antes de implementar.
+Sprint 03 (Research & Enrichment): **Fase 1 completada** (modelo, migración aplicada, contratos y
+pruebas). Las fases 2–7 del plan (`docs/architecture/sprint-03-research-plan.md`) esperan aprobación.
+Decisiones D1–D8 registradas en §12.2 del plan.

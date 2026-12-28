@@ -1,7 +1,8 @@
 # Sprint 03 — Research & Enrichment: plan técnico
 
-> **Estado:** propuesto · **Versión:** 1.2 · **Fecha:** 2026-12-28 · **Pendiente de aprobación**
-> La v1.1 incorporó la auditoría independiente (§3.0); la v1.2 resuelve sus 9 observaciones restantes (§3.0.1).
+> **Estado:** APROBADO (2026-12-28) · **Versión:** 1.3 · **Fase 1 en implementación**
+> La v1.1 incorporó la auditoría independiente (§3.0); la v1.2 resolvió sus 9 observaciones restantes (§3.0.1).
+> La v1.3 registra las decisiones aprobadas por el usuario (§12.2).
 > Este documento es solo de diseño: no se ha modificado código de producción.
 > Documentos relacionados: [`campaigns-discovery.md`](./campaigns-discovery.md),
 > [`state-machines.md`](./state-machines.md), [`specification-v1.md`](./specification-v1.md).
@@ -307,6 +308,10 @@ model Source {
   httpStatus   Int?                @map("http_status")
   contentType  String?             @map("content_type") @db.VarChar(100)
   excerpt      String?             // extracto acotado, nunca HTML completo
+  // Retención (D6): el contenido bruto vence a los 180 días por defecto (configurable,
+  // ajuste operativo, no legal). Tras la purga solo queda el mínimo de auditoría.
+  retentionUntil DateTime?         @map("retention_until") @db.Timestamptz(6)
+  purgedAt       DateTime?         @map("purged_at") @db.Timestamptz(6)
   findings        ResearchFinding[]
   findingEvidence ResearchFindingEvidence[]
 }
@@ -638,7 +643,7 @@ Terminales (idéntico en API, worker y UI): `SUCCEEDED`, `PARTIAL`, `FAILED`, `C
 9. **Normalización**: texto plano, longitud máxima, deduplicación por `(url, contentHash)`, descarte de tipos no permitidos.
 10. **Extracción con IA**: prompt con contenido delimitado, salida validada con Zod, registrada en `AiInvocation` y cacheada por `inputHash` (siempre por organización).
 11. **Persistencia idempotente** en transacción: `Source` (upsert por `sourceKey`), `ResearchFinding` (upsert por `findingKey`), `ResearchReport` (upsert por `researchRunId`).
-12. **Prospecto**: `status = RESEARCHED` solo si estaba en `NEW`/`RESEARCHING` (D5).
+12. **Prospecto**: **no** se cambia `Prospect.status` (D5). La investigación vive en `ResearchRun`.
 13. **Cierre** (`closeRun`): estadísticas y estado final; `finishedAt` se escribe también en error.
 
 ### 7.4 Errores
@@ -801,18 +806,22 @@ diría y el sprint no se cerraría como completo. Los tests nuevos se añaden a 
 | Migración sobre datos existentes | Columnas aditivas/nullable salvo `sourceKey` (con backfill documentado); probar en copia con datos del Sprint 02 |
 | Duplicación de la lógica de upsert | Extraer una función de dominio común antes de reutilizarla |
 
-### 12.2 Decisiones que requieren aprobación
+### 12.2 Decisiones (resueltas el 2026-12-28)
 
-| # | Decisión | Opciones | Recomendación |
-|---|---|---|---|
-| D1 | Base legal y finalidad del tratamiento | Autorización, interés legítimo, otra | **Requiere asesoría jurídica** |
-| D2 | Unificar `DiscoveryRunStatus` y `ResearchRunStatus` | (a) enum separado; (b) refactor a `RunStatus` | (a) ahora; evaluar (b) en un sprint de limpieza |
-| D3 | ¿Contactos para contacto comercial? | Sí/No y condiciones | **No** en Sprint 03 |
-| D4 | Habilitar `UserUrlProvider` | Habilitado / deshabilitado | Deshabilitado hasta revisar ToS/privacidad |
-| D5 | ¿La investigación actualiza `Prospect.status` a `RESEARCHED`? | Sí / No | Sí, solo `NEW`/`RESEARCHING → RESEARCHED` |
-| D6 | Política de retención de evidencias | 6/12 meses… | Definir con jurídica; 12 meses por defecto |
-| D7 | Rediseñar `MockProvider` | Compatible con esquemas / nuevo adaptador | Compatible: respuesta mock por agente |
-| D8 | ¿Se consolida `researchInputSchema` en `researchAgentInputSchema`? | Sí / mantener ambos | Sí, un único contrato (R-7) |
+| # | Decisión | Resolución aprobada |
+|---|---|---|
+| D1 | Base legal y finalidad | Investigar información empresarial pública con finalidad comercial documentada, minimización y trazabilidad. **Sin** recolección sistemática ni uso comercial de datos personales en Sprint 03; cualquier tratamiento personal para marketing requiere evaluación jurídica documentada. |
+| D2 | Unificar enums de ejecución | **Mantener independientes** `DiscoveryRun` y `ResearchRun`. No unificar conceptos de dominio distintos por reducir duplicación. |
+| D3 | Contactos para comunicación comercial | **No** en Sprint 03: sin correo, WhatsApp, teléfono ni outreach automatizado. |
+| D4 | `UserUrlProvider` | Capacidad prevista pero **deshabilitada** hasta que pasen sus controles: SSRF, bloqueo de localhost/IP privadas reservadas, validación de DNS, validación de redirecciones en cada salto, solo HTTP/HTTPS, límites de conexión/tamaño/tiempo, bloqueo de metadatos cloud y contenido no confiable. |
+| D5 | `Prospect.status` | **No** se modifica ni se marca `RESEARCHED` automáticamente: el ciclo vive en `ResearchRun` y sus hallazgos/informes. |
+| D6 | Retención | Configurable. Hallazgos y metadatos de fuente mientras el prospecto esté activo (con derechos de supresión); contenido bruto y snapshots **180 días** configurables; tras la expiración solo se conserva el mínimo de auditoría. **180 días es un ajuste operativo inicial, no una exigencia legal.** |
+| D7 | `MockProvider` | Rediseñado para cumplir los contratos reales de Research y probar todos los tipos (hecho, reportado, interpretación, hipótesis, faltante), errores, evidencia incompleta y estados terminales, **sin saltarse** las validaciones de producción. |
+| D8 | Contrato canónico de entrada | **Único** contrato Zod canónico; los adaptadores pueden tener esquemas internos, pero el pipeline consume el contrato normalizado. |
+
+Requisitos adicionales aprobados: historial de investigaciones múltiples por prospecto sin sobrescritura
+(comparación entre ejecuciones: nueva, cambiada, corregida, expirada); integridad de evidencia; y
+soporte de claves de `FreeLLMAPI` junto a `OpenRouter` sin conflicto (adaptadores con ids distintos).
 
 ### 12.3 Limitaciones conocidas
 
