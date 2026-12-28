@@ -6,6 +6,8 @@ Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a
 
 ### Añadido
 - Diseño técnico de Sprint 02: `docs/architecture/sprint-02-design.md`.
+- Diseño v2.0 con las decisiones aprobadas: `dedupeKey` (dominio, o nombre+ciudad+país), `searchConfig`/`limits`
+  independientes, `DiscoveryRun` asíncrono por BullMQ con idempotencia y estadísticas, proveedores Mock/CSV primero.
 - Discovery Engine independiente de proveedor en `@ai-sales/integrations`
   (`NormalizedCompany`, `SearchProvider`, `BusinessDirectoryProvider`, `CSVImportProvider`,
   `CsvDiscoveryProvider`, `MockDiscoveryProvider`, `HttpSearchProvider`,
