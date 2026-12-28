@@ -1,0 +1,97 @@
+# AI Sales Intelligence
+
+Plataforma multi-tenant de inteligencia comercial para crear perfiles de negocio, lanzar campañas de prospección,
+investigar empresas con asistencia de IA, calificar prospectos y gestionar aprobaciones humanas antes de cualquier comunicación.
+
+> **Estado:** MVP en desarrollo supervisado · **Arquitectura:** monorepo modular multi-tenant · **Costo inicial:** cero (todo local).
+
+## Documentación
+
+La especificación técnica completa (objetivos, arquitectura, modelo de datos, agentes y criterios de aceptación)
+está en [`docs/architecture/specification-v1.md`](docs/architecture/specification-v1.md).
+Las reglas de contribución para agentes están en [`AGENTS.md`](AGENTS.md).
+
+## Estructura del repositorio
+
+```text
+ai-sales-intelligence/
+├── apps/
+│   ├── web/        # React + Vite + TypeScript + Tailwind
+│   ├── api/        # Fastify + Prisma
+│   └── worker/     # Workers de cola (BullMQ)
+├── packages/
+│   ├── database/   # Esquema y cliente Prisma (fuente oficial de migraciones)
+│   ├── shared/     # Tipos, esquemas de validación y constantes
+│   ├── ai-core/    # Adaptador multimodelo, prompts y validación
+│   ├── agents/     # Discovery, Research, Qualification, Strategy
+│   ├── integrations/
+│   └── workflows/
+├── infrastructure/ # Docker y scripts
+└── docs/           # Arquitectura, base de datos, agentes, API y desarrollo
+```
+
+## Requisitos
+
+- Node.js >= 20
+- pnpm 9+ (`corepack enable`)
+- Docker Desktop (PostgreSQL y Redis locales)
+- Git
+
+## Puesta en marcha
+
+```bash
+# 1. Dependencias
+pnpm install
+
+# 2. Variables de entorno
+cp .env.example .env    # PowerShell: Copy-Item .env.example .env
+
+# 3. Infraestructura local (PostgreSQL + Redis)
+docker compose up -d
+
+# 4. Base de datos
+pnpm db:generate
+pnpm db:migrate
+
+# 5. Desarrollo
+pnpm dev
+```
+
+La API queda en `http://localhost:3000` (health: `/health`) y la web en `http://localhost:5173`.
+
+## Comandos
+
+| Comando | Descripción |
+|---|---|
+| `pnpm dev` | Levanta todos los paquetes en modo desarrollo |
+| `pnpm build` | Compila el monorepo |
+| `pnpm typecheck` | Verificación de tipos |
+| `pnpm lint` | Análisis estático |
+| `pnpm test` | Pruebas |
+| `pnpm db:migrate` | Aplica migraciones de Prisma |
+| `pnpm db:studio` | Explorador de datos de Prisma |
+
+## Checklist del primer hito
+
+- [x] Estructura inicial del repositorio, README, licencia, `.gitignore` y `AGENTS.md`
+- [x] Configuración de pnpm y TypeScript (monorepo y configuración compartida)
+- [x] Docker Compose para PostgreSQL y Redis
+- [ ] Proyecto React + Vite (layout, navegación y dashboard inicial)
+- [x] API Fastify (health check, configuración y manejo de errores)
+- [x] Prisma: conexión, modelos y primera migración
+- [ ] Autenticación (registro, inicio de sesión y contraseñas seguras)
+- [ ] Organizaciones (crear organización y asociar usuarios)
+- [ ] Perfiles comerciales (crear y editar perfiles)
+- [ ] Pruebas y documentación (permisos, aislamiento y README final)
+
+## Principios
+
+- Cada organización ve únicamente sus propios datos.
+- Los agentes no acceden a la base de datos: pasan por servicios del backend.
+- Ningún mensaje se envía sin aprobación humana.
+- El contenido web y las respuestas de IA son datos no confiables, nunca instrucciones.
+- Todo funciona localmente sin servicios de pago obligatorios.
+
+## Licencia
+
+[MIT](LICENSE)
