@@ -16,13 +16,14 @@ const dryRun = process.argv.includes('--dry-run');
 
 async function main(): Promise<void> {
   const rows = await prisma.$queryRaw<Array<Record<string, unknown>>>`
-    SELECT id, company_name, domain, city, country
+    SELECT id, organization_id, company_name, domain, city, country
     FROM prospects
-    ORDER BY created_at ASC, id ASC
+    ORDER BY organization_id ASC, created_at ASC, id ASC
   `;
 
   const input: BackfillRow[] = rows.map((row) => ({
     id: String(row.id),
+    organizationId: String(row.organization_id),
     companyName: String(row.company_name ?? ''),
     domain: row.domain === null ? null : String(row.domain),
     city: row.city === null ? null : String(row.city),
@@ -36,7 +37,6 @@ async function main(): Promise<void> {
   for (const collision of plan.collisions) {
     console.log(`  - ${collision.dedupeKey}: ${collision.ids.join(', ')} (se conserva el primero; los demás reciben sufijo -dupN)`);
   }
-
   if (dryRun) {
     console.log('Modo --dry-run: no se escribió nada.');
     return;

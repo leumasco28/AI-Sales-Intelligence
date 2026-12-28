@@ -1,9 +1,28 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { config as loadEnv } from 'dotenv';
 import type { Job } from 'bullmq';
 import { prisma } from '@ai-sales/database';
 import type { DiscoveryJobData } from '@ai-sales/workflows';
 import { processDiscoveryRun } from '../../src/processors/discovery-run.js';
+
+// Carga el .env del monorepo (DATABASE_URL) para que la prueba use PostgreSQL real.
+function loadDotEnv(): void {
+  let dir = process.cwd();
+  for (let depth = 0; depth < 5; depth += 1) {
+    const candidate = resolve(dir, '.env');
+    if (existsSync(candidate)) {
+      loadEnv({ path: candidate });
+      return;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return;
+    dir = parent;
+  }
+}
+loadDotEnv();
 
 /**
  * Integración del procesador de Discovery contra PostgreSQL real.

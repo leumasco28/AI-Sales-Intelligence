@@ -31,9 +31,13 @@ export function foldText(input: string): string {
     .toLowerCase();
 }
 
+/** Forma válida de un nombre de host: etiquetas alfanuméricas separadas por puntos. */
+const HOSTNAME_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
 /**
  * Normaliza un dominio: minúsculas, sin protocolo, sin "www.", sin ruta,
- * query, puerto ni punto final. Devuelve null si no queda un dominio utilizable.
+ * query, puerto ni punto final. Devuelve null si no queda un dominio utilizable
+ * o si el resultado no tiene forma de nombre de host (p. ej. HTML o texto).
  */
 export function normalizeDomain(input: string | null | undefined): string | null {
   if (!input) return null;
@@ -47,7 +51,8 @@ export function normalizeDomain(input: string | null | undefined): string | null
   value = value.replace(/:\d+$/, '');
   value = value.replace(/\.$/, '');
 
-  return value.length > 0 ? value : null;
+  if (value.length === 0 || !HOSTNAME_PATTERN.test(value)) return null;
+  return value;
 }
 
 /**

@@ -7,6 +7,7 @@ import { buildDedupeKey, normalizeCompanyName } from '@ai-sales/shared';
 
 export interface BackfillRow {
   id: string;
+  organizationId: string;
   companyName: string;
   domain: string | null;
   city: string | null;
@@ -28,9 +29,10 @@ export interface BackfillPlan {
 
 /**
  * Calcula los valores a escribir sin tocar datos.
- * Una colisión (misma organización y misma dedupeKey) NO se fusiona: los registros
+ * Una colisión (misma ORGANIZACIÓN y misma dedupeKey) NO se fusiona: los registros
  * adicionales conservan su identidad y reciben el sufijo `-dup<N>`, quedando
- * reportados para revisión humana.
+ * reportados para revisión humana. La misma clave en organizaciones distintas no
+ * es colisión: el índice único es (organization_id, dedupe_key).
  */
 export function planBackfill(rows: BackfillRow[]): BackfillPlan {
   const updates: BackfillUpdate[] = [];
@@ -45,11 +47,13 @@ export function planBackfill(rows: BackfillRow[]): BackfillPlan {
       country: row.country,
     });
 
-    const owners = seen.get(baseKey) ?? [];
+    // El espacio de nombres de la clave incluye la organización.
+    const scopedKey = `${row.organizationId}::${baseKey}`;
+    const owners = seen.get(scopedKey) ?? [];
     const dedupeKey = owners.length === 0 ? baseKey : `${baseKey}-dup${owners.length + 1}`;
 
     owners.push(row.id);
-    seen.set(baseKey, owners);
+    seen.set(scopedKey, owners);
 
     updates.push({
       id: row.id,
@@ -59,8 +63,10 @@ export function planBackfill(rows: BackfillRow[]): BackfillPlan {
     });
   }
 
-  for (const [dedupeKey, ids] of seen) {
-    if (ids.length > 1) collisions.push({ dedupeKey, ids });
+  for (const [scopedKey, ids] of seen) {
+    if (ids.length > 1) {
+      collisions.push({ dedupeKey: scopedKey.split('::')[1] ?? scopedKey, ids });
+    }
   }
 
   return { updates, collisions };

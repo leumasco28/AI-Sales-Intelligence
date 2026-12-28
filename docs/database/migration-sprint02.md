@@ -87,3 +87,21 @@ pnpm --filter @ai-sales/database exec prisma migrate status
 pnpm --filter @ai-sales/database exec prisma validate
 pnpm --filter @ai-sales/api test:integration
 ```
+
+## 7. Resultados reales (2026-12-28)
+
+Ejecutado contra PostgreSQL 16.16 local:
+
+**Escenario A (base vacía `ai_sales`):** `prisma migrate deploy` aplicó `init` y `sprint02_campaign_discovery` correctamente. Sobre esa base pasaron las 8 pruebas de integración de la API y las 6 del worker.
+
+**Escenario B (base `ai_sales_backfill` con datos del Sprint 01):**
+
+1. Se aplicó solo `init` y se insertaron 2 organizaciones y 6 prospectos, incluidos dos "Acme" sin dominio en la misma organización, un "Acme" con dominio en cada organización y un nombre con acentos.
+2. Se crearon las columnas como nullable y se ejecutó `scripts/backfill-sprint02.ts --dry-run`.
+   - **Primera ejecución:** detectó 2 colisiones, una de ellas entre organizaciones distintas → **bug real**: `planBackfill` agrupaba solo por `dedupeKey`, pero el índice único es `(organization_id, dedupe_key)`. Corregido y cubierto con una prueba.
+   - **Tras la corrección:** 1 colisión real (`name:acme|bogota|colombia`); el segundo registro recibe `-dup2` y no se fusiona.
+3. Ejecución real del backfill, luego `SET NOT NULL`, índice único y `DROP INDEX ..._domain_key`: sin errores.
+4. Resultado: **6 de 6 registros conservados**, claves únicas por organización y el mismo dominio `acme.com` conviviendo en dos organizaciones distintas.
+
+La base `ai_sales_backfill` se creó solo para esta prueba y puede eliminarse con `DROP DATABASE ai_sales_backfill;`.
+

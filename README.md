@@ -42,6 +42,8 @@ ai-sales-intelligence/
 
 ## Puesta en marcha
 
+> Guía detallada (Docker o servicios nativos): [`docs/development/local-setup.md`](docs/development/local-setup.md).
+
 ```bash
 # 1. Dependencias
 pnpm install
@@ -52,16 +54,17 @@ cp .env.example .env    # PowerShell: Copy-Item .env.example .env
 # 3. Infraestructura local (PostgreSQL + Redis)
 docker compose up -d
 #    o con el helper: pwsh infrastructure/scripts/start-infra.ps1 -Migrate
+#    sin Docker: servicios nativos (ver docs/development/local-setup.md)
 
 # 4. Base de datos
 pnpm db:generate
-pnpm db:migrate
+pnpm db:deploy          # aplica las migraciones existentes
 
 # 5. Desarrollo
 pnpm dev
 ```
 
-La API queda en `http://localhost:3000` (health: `/health`) y la web en `http://localhost:5173`.
+La API queda en `http://localhost:3000` (health: `/health`, readiness: `/ready`) y la web en `http://localhost:5173`.
 
 ## Comandos
 
@@ -73,6 +76,7 @@ La API queda en `http://localhost:3000` (health: `/health`) y la web en `http://
 | `pnpm lint` | Análisis estático |
 | `pnpm test` | Pruebas unitarias |
 | `pnpm --filter @ai-sales/api test:integration` | Pruebas de integración (requieren PostgreSQL) |
+| `pnpm --filter @ai-sales/worker test:integration` | Pruebas del worker y cola (requieren PostgreSQL y Redis) |
 | `pnpm db:migrate` | Aplica migraciones de Prisma |
 | `pnpm db:studio` | Explorador de datos de Prisma |
 

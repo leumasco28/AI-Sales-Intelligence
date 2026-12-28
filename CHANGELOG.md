@@ -2,6 +2,27 @@
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [No publicado] — Sprint 02 (Fase 5 completada)
+
+### Añadido
+- Verificación real con PostgreSQL 16.16 y Redis (Memurai) nativos: migraciones aplicadas, 8 pruebas
+  de integración de la API, 6 del worker/cola y flujo E2E de 29 comprobaciones.
+- Pruebas reales de BullMQ: encolado y procesamiento, idempotencia por `jobId`, reintentos con backoff.
+- Prueba de colisiones del backfill por organización (escenario B) y script `apps/api/scripts/e2e-flow.ts`.
+- Casos límite de CSV (acentos, caracteres especiales, filas incompletas, dominios inválidos, duplicados, límite).
+- Documentación de instalación local, arquitectura de Campaigns & Discovery y resultados reales de migración.
+
+### Cambiado
+- `normalizeDomain` valida la forma de hostname: textos como HTML ya no se aceptan como dominio.
+- `apps/api/src/lib/domain.ts` reexporta la implementación compartida (sin duplicar).
+- Worker carga el `.env` del monorepo al arrancar.
+- Conexión Redis del productor con `maxRetriesPerRequest: 1` y `connectTimeout` (sin deshabilitar la cola offline).
+
+### Corregido
+- Cancelar una ejecución ya tomada por el worker respondía 500: ahora se consulta el estado real del
+  job, se retira solo si está en espera y, si no, se hace cancelación cooperativa (202).
+- `planBackfill` agrupaba solo por `dedupeKey` y sufijaba registros de organizaciones distintas.
+
 ## [No publicado] — Sprint 02 (Fase 4 completada)
 
 ### Añadido

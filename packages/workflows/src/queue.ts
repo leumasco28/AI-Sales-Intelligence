@@ -26,13 +26,14 @@ export const DISCOVERY_JOB_OPTIONS = {
 /**
  * Conexión Redis para BullMQ.
  * - worker: `maxRetriesPerRequest: null` (requisito de las conexiones bloqueantes).
- * - producer: falla rápido si Redis no responde (`enableOfflineQueue: false`).
+ * - producer: `maxRetriesPerRequest: 1` y timeout de conexión corto para fallar
+ *   rápido si Redis no responde, sin deshabilitar la cola offline (evita carreras
+ *   durante el establecimiento de la conexión).
  */
 export function createRedisConnection(redisUrl: string, role: 'worker' | 'producer' = 'worker'): Redis {
-  return new Redis(redisUrl, {
-    maxRetriesPerRequest: role === 'worker' ? null : 1,
-    enableOfflineQueue: role === 'worker',
-  });
+  return role === 'worker'
+    ? new Redis(redisUrl, { maxRetriesPerRequest: null })
+    : new Redis(redisUrl, { maxRetriesPerRequest: 1, connectTimeout: 3_000 });
 }
 
 export function createDiscoveryQueue(redisUrl: string): Queue<DiscoveryJobData> {

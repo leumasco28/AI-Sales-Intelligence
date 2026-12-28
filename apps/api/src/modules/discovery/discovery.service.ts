@@ -192,20 +192,34 @@ export async function cancelDiscoveryRun(
     throw new ConflictError(`La ejecución ya terminó (${run.status})`, 'RUN_NOT_TERMINABLE');
   }
 
+  // El estado de la base puede ir por detrás de la cola (el worker ya lo tomó):
+  // se consulta el estado REAL del job antes de decidir.
+  let jobIsRemovable = false;
+  const job = run.bullJobId && queue ? await queue.getJob(run.bullJobId) : undefined;
+  if (run.status === 'PENDING' && job) {
+    const state = await job.getState();
+    jobIsRemovable = state === 'waiting' || state === 'delayed';
+  }
+
   let removedFromQueue = false;
-  if (run.status === 'PENDING') {
-    if (queue && run.bullJobId) {
-      const job = await queue.getJob(run.bullJobId);
-      if (job) {
-        await job.remove();
-        removedFromQueue = true;
-      }
+  if (run.status === 'PENDING' && job && jobIsRemovable) {
+    try {
+      await job.remove();
+      removedFromQueue = true;
+    } catch {
+      // Otra instancia lo tomó entre la consulta y la eliminación:
+      // se degrada a cancelación cooperativa en vez de fallar con 500.
+      jobIsRemovable = false;
     }
+  }
+
+  if (removedFromQueue) {
     await app.prisma.discoveryRun.update({
       where: { id: run.id },
       data: { status: 'CANCELLED', finishedAt: new Date(), cancelRequestedAt: new Date() },
     });
   } else {
+    // Job activo o no removible: el worker detecta cancelRequestedAt entre operaciones.
     await app.prisma.discoveryRun.update({
       where: { id: run.id },
       data: { cancelRequestedAt: run.cancelRequestedAt ?? new Date() },
@@ -220,9 +234,12 @@ export async function cancelDiscoveryRun(
       description: removedFromQueue
         ? 'Ejecución de discovery cancelada antes de procesarse'
         : 'Cancelación solicitada para la ejecución de discovery',
-      metadata: { discoveryRunId: run.id, beforeStatus: run.status },
+      metadata: { discoveryRunId: run.id, beforeStatus: run.status, removedFromQueue },
     },
   });
 
-  return { status: removedFromQueue ? 'CANCELLED' : run.status, cancelRequested: true };
+  return {
+    status: removedFromQueue ? 'CANCELLED' : run.status === 'PENDING' ? 'RUNNING' : run.status,
+    cancelRequested: true,
+  };
 }

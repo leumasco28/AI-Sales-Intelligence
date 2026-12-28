@@ -1,5 +1,8 @@
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { config as loadEnv } from 'dotenv';
 import {
   DISCOVERY_JOB,
   DISCOVERY_QUEUE,
@@ -14,6 +17,24 @@ import { processDiscoveryRun } from './processors/discovery-run.js';
  * Worker de colas. Requiere Redis (`docker compose up -d`).
  * Las tareas largas (IA y Discovery) corren aquí, nunca en el hilo de la API.
  */
+
+// Carga el .env del monorepo buscando hacia arriba desde el directorio actual.
+function loadDotEnv(): void {
+  let dir = process.cwd();
+  for (let depth = 0; depth < 5; depth += 1) {
+    const candidate = resolve(dir, '.env');
+    if (existsSync(candidate)) {
+      loadEnv({ path: candidate });
+      return;
+    }
+    const parent = dirname(dir);
+    if (parent === dir) return;
+    dir = parent;
+  }
+}
+
+loadDotEnv();
+
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
 
 // Cada Worker usa su propia conexión (requisito de las conexiones bloqueantes de BullMQ).
