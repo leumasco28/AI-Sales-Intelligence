@@ -12,9 +12,13 @@ import { campaignRoutes } from './modules/campaigns/campaigns.routes.js';
 import { prospectRoutes } from './modules/prospects/prospects.routes.js';
 import { approvalRoutes } from './modules/approvals/approvals.routes.js';
 import { activityRoutes } from './modules/activities/activities.routes.js';
+import { discoveryRoutes } from './modules/discovery/discovery.routes.js';
+import type { DiscoveryQueue } from './modules/discovery/discovery.service.js';
 
 export interface BuildAppOptions {
   logger?: boolean;
+  /** Cola de Discovery; null (por defecto) hace que crear ejecuciones responda 503. */
+  discoveryQueue?: DiscoveryQueue;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -57,6 +61,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(profileRoutes, { prefix: '/api/v1/organizations' });
   await app.register(productRoutes, { prefix: '/api/v1/organizations' });
   await app.register(campaignRoutes, { prefix: '/api/v1/organizations' });
+  await app.register(discoveryRoutes, {
+    prefix: '/api/v1/organizations',
+    queue: options.discoveryQueue ?? null,
+  });
   await app.register(prospectRoutes, { prefix: '/api/v1/organizations' });
   await app.register(approvalRoutes, { prefix: '/api/v1/organizations' });
   await app.register(activityRoutes, { prefix: '/api/v1/organizations' });

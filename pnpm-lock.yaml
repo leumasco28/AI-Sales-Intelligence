@@ -194,15 +194,24 @@ importers:
       '@ai-sales/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@ai-sales/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
       '@ai-sales/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@ai-sales/workflows':
+        specifier: workspace:*
+        version: link:../../packages/workflows
       '@fastify/cors':
         specifier: ^10.0.1
         version: 10.1.0
       '@fastify/jwt':
         specifier: ^9.0.1
         version: 9.1.0
+      bullmq:
+        specifier: ^5.34.7
+        version: 5.81.6
       dotenv:
         specifier: ^16.4.7
         version: 16.6.1
@@ -274,9 +283,15 @@ importers:
       '@ai-sales/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@ai-sales/integrations':
+        specifier: workspace:*
+        version: link:../../packages/integrations
       '@ai-sales/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@ai-sales/workflows':
+        specifier: workspace:*
+        version: link:../../packages/workflows
       bullmq:
         specifier: ^5.34.7
         version: 5.81.6
@@ -378,7 +393,17 @@ importers:
         version: 5.9.3
 
   packages/workflows:
+    dependencies:
+      bullmq:
+        specifier: ^5.34.7
+        version: 5.81.6
+      ioredis:
+        specifier: ^5.4.2
+        version: 5.11.1
     devDependencies:
+      '@types/node':
+        specifier: ^22.10.5
+        version: 22.20.8
       typescript:
         specifier: ^5.7.2
         version: 5.9.3

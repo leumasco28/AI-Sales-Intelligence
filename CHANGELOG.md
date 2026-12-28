@@ -2,6 +2,25 @@
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [No publicado] — Sprint 02 (Fase 3 completada)
+
+### Añadido
+- Discovery API: crear ejecución (idempotente por `idempotencyKey`/cabecera `Idempotency-Key`),
+  consultar ejecución, listar por campaña, resultados, estadísticas y cancelación controlada.
+- Cola compartida `discovery` en `@ai-sales/workflows` (BullMQ + Redis, `jobId = discoveryRunId`).
+- Worker de Discovery: procesa `DiscoveryRun` con Mock y CSV, normaliza, deduplica, hace upsert de
+  Prospect y CampaignProspect, registra fuentes idempotentes y calcula estadísticas y estado final.
+- Reintentos con backoff exponencial, errores no recuperables (`job.discard()`), prevención de
+  ejecuciones duplicadas, cancelación cooperativa y recuperación ante interrupciones (lock/stalled).
+- Revisión humana con correcciones trazables (`ProspectCorrection`, `Activity`) sin sobrescribir
+  datos del proveedor ni crear contactos o comunicaciones.
+- Pruebas: 12 unitarias del worker (pipeline y caso dominio posterior), 3 unitarias de la Discovery
+  API, 6 de integración de la API y 2 del procesador (omitidas sin PostgreSQL).
+
+### Cambiado
+- `reviewCandidateSchema` en `shared` amplía la revisión con `corrections` y `correctionReason`.
+- El worker registra dos colas (agentes y discovery) con conexiones Redis independientes.
+
 ## [No publicado] — Sprint 02 (Fase 2 completada)
 
 ### Añadido

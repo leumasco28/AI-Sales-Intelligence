@@ -1,11 +1,16 @@
+import { createDiscoveryQueue } from '@ai-sales/workflows';
 import { buildApp } from './app.js';
 import { env } from './config/env.js';
 
-const app = await buildApp();
+// La cola solo se crea si hay Redis configurado; sin ella la API sigue funcionando
+// y las operaciones de discovery responden 503 de forma explícita.
+const discoveryQueue = env.REDIS_URL ? createDiscoveryQueue(env.REDIS_URL) : null;
+const app = await buildApp({ discoveryQueue });
 
 const shutdown = async (signal: string): Promise<void> => {
   app.log.info({ signal }, 'Apagando la API');
   try {
+    if (discoveryQueue) await discoveryQueue.close();
     await app.close();
     process.exit(0);
   } catch (error) {

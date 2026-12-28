@@ -1,16 +1,26 @@
 import { Worker } from 'bullmq';
 import { Redis } from 'ioredis';
+import {
+  DISCOVERY_JOB,
+  DISCOVERY_QUEUE,
+  createRedisConnection,
+  type DiscoveryJobData,
+} from '@ai-sales/workflows';
 import { JOBS, QUEUES } from './jobs/types.js';
 import { processRunAgent } from './processors/agent-run.js';
+import { processDiscoveryRun } from './processors/discovery-run.js';
 
 /**
  * Worker de colas. Requiere Redis (`docker compose up -d`).
- * Las tareas de IA corren aquí, nunca en el hilo de la API.
+ * Las tareas largas (IA y Discovery) corren aquí, nunca en el hilo de la API.
  */
 const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
-const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
 
-const worker = new Worker(
+// Cada Worker usa su propia conexión (requisito de las conexiones bloqueantes de BullMQ).
+const agentConnection = new Redis(redisUrl, { maxRetriesPerRequest: null });
+const discoveryConnection = createRedisConnection(redisUrl, 'worker');
+
+const agentWorker = new Worker(
   QUEUES.AGENT_RUNS,
   async (job) => {
     if (job.name === JOBS.RUN_AGENT) {
@@ -19,24 +29,50 @@ const worker = new Worker(
     }
     throw new Error(`Trabajo no soportado: ${job.name}`);
   },
-  { connection, concurrency: 2 },
+  { connection: agentConnection, concurrency: 2 },
 );
 
-worker.on('completed', (job) => {
-  console.log(`[worker] completado ${job.id} (${job.name})`);
-});
+const discoveryWorker = new Worker<DiscoveryJobData>(
+  DISCOVERY_QUEUE,
+  async (job) => {
+    if (job.name !== DISCOVERY_JOB) {
+      throw new Error(`Trabajo no soportado: ${job.name}`);
+    }
+    await processDiscoveryRun(job);
+  },
+  {
+    connection: discoveryConnection,
+    concurrency: 1,
+    // Un run puede tardar más que el lock por defecto (30 s): se renueva y,
+    // si el worker muere, BullMQ lo marca stalled y lo reintenta.
+    lockDuration: 120_000,
+    stalledInterval: 30_000,
+    maxStalledCount: 2,
+  },
+);
 
-worker.on('failed', (job, error) => {
-  console.error(`[worker] falló ${job?.id ?? '?'} (${job?.name ?? '?'}): ${error.message}`);
-});
+for (const worker of [agentWorker, discoveryWorker]) {
+  worker.on('completed', (job) => {
+    console.log(`[worker] completado ${job.id} (${job.name})`);
+  });
+  worker.on('failed', (job, error) => {
+    console.error(`[worker] falló ${job?.id ?? '?'} (${job?.name ?? '?'}): ${error.message}`);
+  });
+  worker.on('stalled', (jobId) => {
+    console.warn(`[worker] trabajo stalled detectado: ${jobId}`);
+  });
+}
 
 const shutdown = async (): Promise<void> => {
-  await worker.close();
-  connection.disconnect();
+  await Promise.all([agentWorker.close(), discoveryWorker.close()]);
+  agentConnection.disconnect();
+  discoveryConnection.disconnect();
   process.exit(0);
 };
 
 process.on('SIGINT', () => void shutdown());
 process.on('SIGTERM', () => void shutdown());
 
-console.log(`[worker] escuchando la cola "${QUEUES.AGENT_RUNS}" en ${redisUrl}`);
+console.log(
+  `[worker] escuchando las colas "${QUEUES.AGENT_RUNS}" y "${DISCOVERY_QUEUE}" en ${redisUrl}`,
+);

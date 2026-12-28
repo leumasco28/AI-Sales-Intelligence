@@ -67,6 +67,30 @@ export const prospectCorrectionSchema = z
   .refine((value) => Object.keys(value).length > 0, { message: 'Debe enviar al menos un campo' });
 export type ProspectCorrectionInput = z.infer<typeof prospectCorrectionSchema>;
 
+/** Campos que forman la identidad usada por `dedupeKey`. */
+export const IDENTITY_FIELDS = ['companyName', 'domain', 'city', 'country'] as const;
+
+/** Revisión humana de un candidato, con corrección opcional trazable. */
+export const reviewCandidateSchema = reviewProspectSchema.extend({
+  // Se registra en ProspectCorrection; nunca sobrescribe los datos del proveedor.
+  corrections: prospectCorrectionSchema.optional(),
+  correctionReason: z.string().max(500).optional(),
+});
+export type ReviewCandidateInput = z.infer<typeof reviewCandidateSchema>;
+
+/** Estados de revisión de un candidato (los mismos del enum Prisma ReviewStatus). */
+export const REVIEW_STATUSES = ['PENDING', 'ACCEPTED', 'DISCARDED'] as const;
+export type ReviewStatus = (typeof REVIEW_STATUSES)[number];
+
+/** Filtros de los candidatos de una campaña. */
+export const listCampaignProspectsSchema = z.object({
+  reviewStatus: z.enum(REVIEW_STATUSES).optional(),
+  discoveryRunId: z.string().uuid().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type ListCampaignProspectsQuery = z.infer<typeof listCampaignProspectsSchema>;
+
 /** Estados de campaña y transiciones permitidas (única fuente de verdad). */
 export const CAMPAIGN_STATUSES = ['DRAFT', 'READY', 'RUNNING', 'PAUSED', 'COMPLETED'] as const;
 export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
@@ -105,7 +129,3 @@ export const DISCOVERY_RUN_TERMINAL_STATUSES: readonly DiscoveryRunStatus[] = [
 export function isDiscoveryRunTerminal(status: DiscoveryRunStatus): boolean {
   return DISCOVERY_RUN_TERMINAL_STATUSES.includes(status);
 }
-
-/** Estados de revisión de un candidato (los mismos del enum Prisma ReviewStatus). */
-export const REVIEW_STATUSES = ['PENDING', 'ACCEPTED', 'DISCARDED'] as const;
-export type ReviewStatus = (typeof REVIEW_STATUSES)[number];

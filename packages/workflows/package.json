@@ -11,9 +11,14 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "node -e \"console.log('@ai-sales/workflows: sin pruebas unitarias todavía')\""
+    "test": "node -e \"console.log('@ai-sales/workflows: la cola requiere Redis; se prueba en integración')\""
+  },
+  "dependencies": {
+    "bullmq": "^5.34.7",
+    "ioredis": "^5.4.2"
   },
   "devDependencies": {
+    "@types/node": "^22.10.5",
     "typescript": "^5.7.2"
   }
 }

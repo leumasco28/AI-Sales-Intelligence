@@ -9,13 +9,16 @@
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "node -e \"console.log('@ai-sales/worker: sin pruebas unitarias todavía')\""
+    "test": "tsx --test test/discovery-pipeline.test.ts",
+    "test:integration": "tsx --test test/integration"
   },
   "dependencies": {
     "@ai-sales/agents": "workspace:*",
     "@ai-sales/ai-core": "workspace:*",
     "@ai-sales/database": "workspace:*",
+    "@ai-sales/integrations": "workspace:*",
     "@ai-sales/shared": "workspace:*",
+    "@ai-sales/workflows": "workspace:*",
     "bullmq": "^5.34.7",
     "dotenv": "^16.4.7",
     "ioredis": "^5.4.2"

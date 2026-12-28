@@ -1,5 +1,7 @@
 /**
  * Flujos de trabajo de negocio.
- * Reservado para la orquestación de procesos (n8n en fases posteriores o flujos internos).
+ * Incluye la definición compartida de colas (BullMQ) usada por API y worker.
  */
+export * from './queue.js';
+
 export const WORKFLOWS_PACKAGE_VERSION = '0.1.0';

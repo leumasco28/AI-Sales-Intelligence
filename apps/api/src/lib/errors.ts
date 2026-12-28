@@ -40,6 +40,12 @@ export class ConflictError extends AppError {
   }
 }
 
+export class ServiceUnavailableError extends AppError {
+  constructor(message = 'Servicio no disponible') {
+    super(503, 'SERVICE_UNAVAILABLE', message);
+  }
+}
+
 export class ValidationError extends AppError {
   constructor(details: unknown) {
     super(422, 'VALIDATION_ERROR', 'Datos inválidos', details);
