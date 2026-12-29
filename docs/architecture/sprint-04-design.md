@@ -742,3 +742,259 @@ futura.
 | E Piloto | ✅ Documentado; autorización independiente pendiente |
 | F Decisiones operativas | ✅ Fijadas (§13.F) |
 | G Privacidad | ✅ Documentada; asesoría legal pendiente |
+
+---
+
+## 14. Cierre del diseño: decisiones arquitectónicas aprobadas (2026-12-29)
+
+Esta sección incorpora las decisiones aprobadas tras la revisión de consistencia y prevalece sobre
+las anteriores. **No implementa nada**: no hay cambios de código, Prisma ni migraciones.
+
+Entorno comprobado para las decisiones técnicas: **PostgreSQL 16.16** y **Prisma 6.19.3**.
+
+### 14.1 Decisiones adoptadas
+
+| # | Decisión aprobada | Cómo queda en el diseño |
+|---|---|---|
+| 1 | `Prospect.status` permanece **compartido** a nivel de organización | Es el estado de la *relación empresarial*; los estados comerciales por negocio viven en `CampaignProspect.status` y `ProspectBusinessAssessment.status` |
+| 2 | Unicidad de la evaluación correcta cuando `researchRunId` es NULL | **Índice único parcial** en SQL (ver §14.7), con alternativa documentada |
+| 3 | Rúbrica como entidad **independiente y versionada** | Nueva tabla `BusinessAssessmentRubric`; cada evaluación guarda `rubricId` + `rubricVersion` |
+| 4 | Evidencia válida = misma organización **+ mismo prospecto + fuente válida + asociada al hallazgo** | Regla de integridad I1 (§14.6) |
+| 5 | Validaciones multi-tenant en servicios + restricciones de BD viables documentadas | §14.6, regla I2 |
+| 6 | `businessProfileId` en los metadatos de `Activity` cuando la actividad es de un negocio | Regla I4; las actividades generales quedan sin negocio |
+| 7 | `ResearchRun.campaignId` = **procedencia**, no propiedad | Regla I3 |
+| 8 | Nombre real `ResearchFindingEvidence` | Se usa en todo el documento |
+| 9 | **Sin contactos personales** en Sprint 04 | No se crean `Contact`; un correo nominativo encontrado no se convierte en prospecto |
+| 10 | Unicidad de productos por negocio con **nombre normalizado** | §14.7 |
+
+### 14.2 Separación obligatoria: investigación ≠ evaluación
+
+**Regla:** un `ResearchRun` **no** dispara las evaluaciones de todos los `BusinessProfile`. La
+investigación produce inteligencia reutilizable; cada negocio pide su evaluación cuando quiere.
+
+| Aspecto | Investigación | Evaluación comercial |
+|---|---|---|
+| Propósito | Perfil empresarial con fuentes | Encaje de un negocio concreto |
+| Entrada | Prospecto + fuentes | Hallazgos de un run (o el último aceptado) + rúbrica del negocio |
+| Servicio | `executeResearch` (`workflows`) | `executeAssessment` (servicio propio, nuevo) |
+| Proceso | Worker de la cola `research` | **Proceso independiente** de la cola `research` |
+| Estado | `ResearchRunStatus` (`PENDING→RUNNING→terminal`) | `AssessmentStatus` propio |
+| Salida | `ResearchFinding` + `ResearchReport` | `ProspectBusinessAssessment` |
+| Frecuencia | Una por empresa (se repite cuando cambia la información) | Una por negocio, tantas como se pidan |
+| Idempotencia | `(organizationId, idempotencyKey)` | `(organizationId, prospectId, businessProfileId, researchRunId)` |
+
+**Recomendación sobre el proceso de evaluación:** sí, debe tener su propio servicio y estado.
+Para no introducir infraestructura innecesaria ahora, la primera versión puede ejecutarse **bajo
+demanda** desde la API (o con una cola `assessment` separada cuando el volumen lo justifique),
+pero **nunca** dentro del job de investigación. Estado propuesto:
+
+```
+AssessmentStatus = DRAFT → RUNNING → COMPLETED | FAILED
+                                    → REVIEWED → APPROVED | REJECTED
+```
+
+Dependencia de datos: la evaluación **lee** los hallazgos de un run concreto y guarda ese
+`researchRunId` como *versión de investigación utilizada*. Un run posterior puede generar
+evaluaciones nuevas **sin tocar** las anteriores.
+
+### 14.3 Ejemplo documentado: Hotel Andino
+
+Una empresa, dos negocios, una sola organización:
+
+- **Identidad empresarial (compartida):** un `Prospect` "Hotel Andino S.A.S." con
+  `dedupeKey = domain:hotelandino.com`.
+- **Investigación (compartida):** `ResearchRun` #1 con 3 `Source` y sus `ResearchFinding`
+  (`SOURCE_REPORTED`, `AI_INTERPRETATION`, `MISSING`) más `ResearchFindingEvidence`.
+- **Evaluación El Regio:** `ProspectBusinessAssessment` con `businessProfileId = El Regio`,
+  `researchRunId = #1`, rúbrica v1, `score` y justificación propios.
+- **Evaluación KMuffis:** otra fila con `businessProfileId = KMuffis`, la misma investigación y su
+  **propia** rúbrica y puntuación (pueden diferir por completo).
+- **Campañas independientes:** `Campaign` de El Regio y de KMuffis; cada una con su
+  `CampaignProspect.status` y su `qualificationScore`.
+- **Productos y precios independientes:** `Product` de El Regio (café 250 g / 500 g) y de KMuffis
+  (muffins, tortas…), cada uno con su precio confirmado.
+- **Actividades independientes:** `Activity` con `metadata.businessProfileId` según el negocio.
+- **Aislamiento:** otra organización con el mismo dominio no ve nada de esto (responde 404).
+
+### 14.4 Diagrama de entidades actualizado
+
+Leyenda: `[EXISTE]` en Prisma · `[NUEVO]` propuesto, sin migrar.
+
+```
+                            ┌─────────────────────────────┐
+                            │ Organization                │ [EXISTE]
+                            │ id, slug UQ                 │
+                            │ maxResearchRunsPerProspect  │
+                            │ maxResearchRunsTotal        │
+                            └──────────────┬──────────────┘
+                   ┌───────────────┬───────┼────────────┬─────────────────┐
+                   │               │       │            │                 │
+        ┌──────────▼─────┐ ┌───────▼─────┐ ┌▼──────────┐ ┌▼─────────────┐ ┌▼───────────────┐
+        │ BusinessProfile│ │ Prospect    │ │ Campaign  │ │ Source       │ │ ResearchRun    │
+        │ [EXISTE]       │ │ [EXISTE]    │ │ [EXISTE]  │ │ [EXISTE]     │ │ [EXISTE]       │
+        │ id, org        │ │ status      │ │ business  │ │ prospect     │ │ prospect       │
+        │                │ │ (compartido)│ │ Profile   │ │ sourceKey UQ │ │ campaignId     │
+        │                │ │ dedupeKey UQ│ │ (oblig.)  │ │ UQ(prosp,key)│ │ = PROCEDENCIA  │
+        └───┬───────┬────┘ └──┬──────────┘ └─┬─────────┘ └──────────────┘ └───────┬────────┘
+            │       │         │              │                                     │
+            │       │         │              │ 1:N                                 │ 1:N
+            │       │         │      ┌───────▼─────────────┐                       │
+            │       │         │      │ CampaignProspect    │ [EXISTE]              │
+            │       │         │      │ PK(campaign,prospect)│                      │
+            │       │         │      │ status, qualScore   │ ← estado por negocio  │
+            │       │         │      └─────────────────────┘                       │
+            │       │         │                                                    │
+            │       │ 1:N     │                                                    ▼
+  ┌─────────▼──┐ ┌──▼───────────────┐                              ┌─────────────────────────────┐
+  │ Product    │ │ ResearchReport   │                              │ ResearchFinding             │ [EXISTE]
+  │ [EXISTE]   │ │ [EXISTE]         │                              │ researchRun, prospect,      │
+  │ normalized │ │ researchRunId UQ │                              │ source?, kind, reviewStatus,│
+  │ Name (nuevo)│ └──────────────────┘                              │ verificationStatus,         │
+  │ UQ(profile,│                                                    │ supersedesId (historial)    │
+  │ name norm.)│                                                    └──────────────┬──────────────┘
+  └────────────┘                                                                   │ 1:N
+                                                                      ┌────────────▼─────────────┐
+                                                                      │ ResearchFindingEvidence  │ [EXISTE]
+                                                                      │ UQ(findingId, sourceId)   │
+                                                                      │ quote, contentHash       │
+                                                                      └──────────────────────────┘
+
+  [NUEVO] Versionada:
+  ┌────────────────────────────────────┐        ┌──────────────────────────────────────────────┐
+  │ BusinessAssessmentRubric           │ 1:N    │ ProspectBusinessAssessment                    │
+  │ id, organizationId                 ├───────►│ id, organizationId                            │
+  │ businessProfileId                  │        │ prospectId                                    │
+  │ version (int)                      │        │ businessProfileId                             │
+  │ criteria Json (pesos, definición)   │        │ researchRunId?  ← versión de investigación    │
+  │ active Boolean                     │        │ rubricId + rubricVersion ← rúbrica utilizada   │
+  │ UQ(businessProfileId, version)      │        │ status, fitLevel, score, confidence           │
+  └────────────────────────────────────┘        │ rationale, matchedSignals, missingInfo        │
+                                                │ recommendedProducts (solo Product real)       │
+                                                │ reviewedBy, reviewedAt                        │
+                                                │ UQ parcial: (org, prospect, profile, run)     │
+                                                │   WHERE research_run_id IS NOT NULL           │
+                                                └──────────────────────────────────────────────┘
+                                                            │
+                                                            ▼
+                                              ┌──────────────────────────────┐
+                                              │ Activity                     │ [EXISTE]
+                                              │ metadata.businessProfileId   │ ← cuando aplica
+                                              └──────────────────────────────┘
+```
+
+### 14.5 Diagrama de flujo actualizado
+
+```
+   ┌───────────────┐
+   │ 1. Empresa    │  Prospect(dedupeKey) → si existe se reutiliza; si hay duda, decide una persona
+   └───────┬───────┘
+           │
+   ┌───────▼───────────────────────────────────────────────┐
+   │ 2. INVESTIGACIÓN (worker `research`, executeResearch) │
+   │    ResearchRun → Source → ResearchFinding → Evidence  │
+   │    → ResearchReport (historial: nunca se sobrescribe) │
+   └───────┬───────────────────────────────────────────────┘
+           │ perfil reutilizable (fuentes, evidencias, fechas)
+     ┌─────┴──────────────────────┐
+     │                            │
+┌────▼─────────────────┐   ┌──────▼─────────────────┐
+│ 3a. EVALUACIÓN        │   │ 3b. EVALUACIÓN          │
+│     El Regio          │   │     KMuffis             │
+│ (solicitada aparte)   │   │ (solicitada aparte)     │
+│ rúbrica El Regio v1   │   │ rúbrica KMuffis v1      │
+│ ↓                     │   │ ↓                       │
+│ ProspectBusiness      │   │ ProspectBusiness        │
+│ Assessment            │   │ Assessment              │
+│ (researchRunId = R1)  │   │ (researchRunId = R1)    │
+└────┬──────────────────┘   └──────┬─────────────────┘
+     └────────────┬───────────────┘
+                  ▼
+   ┌──────────────────────────────────────────────────────┐
+   │ 4. REVISIÓN HUMANA (API/UI)                           │
+   │ aceptar / corregir / descartar → Activity(business)   │
+   └───────────────────────┬──────────────────────────────┘
+                           ▼
+   ┌──────────────────────────────────────────────────────┐
+   │ 5. NUEVA INVESTIGACIÓN (ResearchRun R2)               │
+   │ nuevas evaluaciones con researchRunId = R2            │
+   │ las de R1 se conservan íntegras                       │
+   └──────────────────────────────────────────────────────┘
+```
+
+### 14.6 Reglas de integridad
+
+| ID | Regla | Dónde se aplica |
+|---|---|---|
+| **I1** | Una evidencia es válida para aceptar o verificar un hallazgo **solo si** pertenece a la misma organización, al **mismo prospecto**, la fuente existe y está asociada a ese hallazgo (`findingId`) | Servicio `reviewFinding` (validación obligatoria) |
+| **I2** | Toda consulta filtra por `organizationId` de la sesión; cross-tenant responde siempre `404` | Servicios y rutas |
+| **I3** | `ResearchRun.campaignId` es **procedencia**: no da propiedad exclusiva de los hallazgos a esa campaña | Modelo y documentación |
+| **I4** | `Activity.metadata.businessProfileId` cuando la actividad pertenece a un negocio; generales sin él | Servicios de revisión |
+| **I5** | No se crean `Contact` en Sprint 04; un correo nominativo hallado en la web se ignora | Pipeline |
+| **I6** | Una evaluación conserva `rubricId`, `rubricVersion` y `researchRunId`: es reproducible | Modelo |
+| **I7** | Ninguna evaluación sobrescribe otra; una nueva es una fila nueva | Modelo y servicio |
+| **I8** | La IA nunca emite `VERIFIED_FACT`; la evaluación termina siempre en `REVISAR_HUMANO` | Contratos |
+| **I9** | Ninguna investigación ni evaluación genera comunicaciones | Arquitectura |
+| **I10** | `recommendedProducts[].productId` debe existir en `Product` del mismo negocio | Servicio de evaluación |
+
+**Restricciones adicionales de BD viables (documentadas, no implementadas):**
+- `ProspectBusinessAssessment` con FK a `Organization`, `Prospect` y `BusinessProfile`, y un índice único parcial (I6/I7).
+- `BusinessAssessmentRubric` con FK a `Organization` y `BusinessProfile` y `@@unique([businessProfileId, version])`.
+- `Product.normalizedName` + `@@unique([businessProfileId, normalizedName])`.
+- No es viable en Prisma expresar "la organización del hijo = organización del padre" (ni CHECK entre tablas); se mantiene en servicios (I2).
+
+### 14.7 Estrategia de unicidad
+
+| Entidad | Clave | Mecanismo | Compatibilidad |
+|---|---|---|---|
+| `ProspectBusinessAssessment` (con run) | `(organizationId, prospectId, businessProfileId, researchRunId)` | **Índice único parcial**: `CREATE UNIQUE INDEX ... WHERE research_run_id IS NOT NULL` | PostgreSQL 16.16 ✅; **Prisma no lo expresa** (igual que el CHECK de confianza del Sprint 03) → SQL manual en la migración |
+| `ProspectBusinessAssessment` (sin run, alternativa si no se acepta el parcial) | Columna generada `assessmentScopeKey = coalesce(research_run_id::text, 'none')` + `@@unique([organizationId, prospectId, businessProfileId, assessmentScopeKey])` | Expresable en Prisma | Alternativa documentada |
+| `BusinessAssessmentRubric` | `(businessProfileId, version)` | `@@unique` | Nativo |
+| `Product` | `(businessProfileId, normalizedName)` | Columna `normalizedName` + `@@unique` (o índice funcional `lower(trim(name))` en SQL) | Nativo / SQL |
+| `ResearchFinding` | `(researchRunId, findingKey)` | `@@unique` existente | Nativo |
+| `Source` | `(prospectId, sourceKey)` | `@@unique` existente | Nativo |
+| `ResearchRun` | `(organizationId, idempotencyKey)` | `@@unique` existente | Nativo |
+
+Por qué un índice parcial: en PostgreSQL dos NULL son distintos, así que un `@@unique` normal permitiría varias evaluaciones sin run. El índice parcial solo restringe las filas con run, y las evaluaciones sin run se controlan en el servicio.
+
+### 14.8 Riesgos pendientes
+
+| Riesgo | Estado | Mitigación |
+|---|---|---|
+| Prisma no expresa el índice parcial | Conocido | SQL manual en la migración, con prueba de integración que intente insertar un duplicado |
+| Validación organización/padre no está en BD | Medio | Servicios obligatorios + pruebas multi-tenant |
+| Evaluación con proceso propio no implementado | Pendiente | Estado `AssessmentStatus` y servicio `executeAssessment` en fase 4 |
+| Rúbricas definitivas | Pendiente de los dueños | Rúbrica versionada permite cambiarlas sin alterar el pasado |
+| Proveedor de IA real sin verificar | Pendiente | Benchmark de 10 tareas (§13.B) |
+| Asesoría legal (Ley 1581, RNBD) | Pendiente ⚖ | Solo datos empresariales públicos hasta entonces |
+| Fetcher no habilitado | Pendiente | Pruebas de seguridad de §8.3 |
+
+### 14.9 Criterios de aceptación actualizados
+
+| Fase | Aceptación |
+|---|---|
+| 0 IA real | Benchmark de 10 tareas ejecutado y documentado; errores recuperables reintentan; tokens desconocidos `null` |
+| 1 Fetcher | §8.3 en verde, incluida redirección a IP privada, rebind, mapped IPv6 y gzip-bomb |
+| 2 Proveedor web | Fuentes con URL, fecha y hash; proveedor deshabilitado por defecto |
+| 3 Perfil | Toda afirmación clasificada; IA sin `VERIFIED_FACT`; `HYPOTHESIS` con justificación |
+| 4 Evaluación | `BusinessAssessmentRubric` versionada; evaluación independiente por negocio; conserva `rubricVersion` y `researchRunId`; ningún producto inventado; siempre `REVISAR_HUMANO` |
+| 5 API/UI | I1 e I2 probados (incluida evidencia de otro prospecto rechazada); `Activity` con negocio; etiquetas de clasificación |
+| 6 E2E | Hotel Andino con dos evaluaciones independientes; nueva investigación sin sobrescribir |
+| 7 Piloto | Autorización independiente |
+
+### 14.10 Trazabilidad
+
+| Observación | Decisión | Estado | Sección |
+|---|---|---|---|
+| 1. Estados por negocio | `Prospect.status` compartido | ✅ Aprobada | §14.1, I3 |
+| 2. Unicidad con NULL | Índice único parcial | ✅ Aprobada (con alternativa) | §14.7 |
+| 3. Rúbrica versionada | `BusinessAssessmentRubric` | ✅ Aprobada | §14.4, I6 |
+| 4. Validación de evidencias | Misma org + prospecto + fuente + hallazgo | ✅ Aprobada | I1 |
+| 5. Multi-tenant | Servicios + BD documentada | ✅ Aprobada | I2 |
+| 6. Activity por negocio | `metadata.businessProfileId` | ✅ Aprobada | I4 |
+| 7. campaignId | Procedencia | ✅ Aprobada | I3 |
+| 8. Nombre de evidencia | `ResearchFindingEvidence` | ✅ Aprobada | Todo el documento |
+| 9. Contactos | No se recopilan | ✅ Aprobada | I5 |
+| 10. Productos | Unicidad por nombre normalizado | ✅ Aprobada | §14.7 |
+| **Separación investigación / evaluación** | Procesos, servicios y estados independientes | ✅ Aprobada | §14.2, §14.5 |
+
+**Estado del diseño:** consistente con el esquema actual; pendiente únicamente la implementación por fases, con el fetcher, los proveedores externos y el piloto deshabilitados hasta su aprobación.
