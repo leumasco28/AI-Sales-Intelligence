@@ -39,7 +39,36 @@ function loadDotEnv(): void {
 
 loadDotEnv();
 
-const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
+/**
+ * Validación del entorno al arrancar: el worker falla con un mensaje claro si
+ * falta una variable esencial (nunca arranca a medias).
+ */
+function requireEnv(): { redisUrl: string } {
+  const problems: string[] = [];
+  const databaseUrl = process.env.DATABASE_URL;
+  if (!databaseUrl) {
+    problems.push('DATABASE_URL (cadena de conexión de PostgreSQL)');
+  } else if (!/^postgres(ql)?:\/\//.test(databaseUrl)) {
+    problems.push('DATABASE_URL debe ser una URL de PostgreSQL');
+  }
+
+  const redisUrl = process.env.REDIS_URL;
+  if (!redisUrl) {
+    problems.push('REDIS_URL (cadena de conexión de Redis)');
+  } else if (!/^rediss?:\/\//.test(redisUrl)) {
+    problems.push('REDIS_URL debe ser una URL de Redis');
+  }
+
+  if (problems.length > 0) {
+    console.error(`[worker] Configuración incompleta: falta o es inválida ${problems.join(', ')}.`);
+    console.error('[worker] Revise .env (ver .env.example) antes de iniciar el worker.');
+    process.exit(1);
+  }
+
+  return { redisUrl: redisUrl as string };
+}
+
+const { redisUrl } = requireEnv();
 
 // Cada Worker usa su propia conexión (requisito de las conexiones bloqueantes de BullMQ).
 const agentConnection = new Redis(redisUrl, { maxRetriesPerRequest: null });
@@ -108,16 +137,31 @@ for (const worker of [agentWorker, discoveryWorker, researchWorker]) {
   });
 }
 
-const shutdown = async (): Promise<void> => {
-  await Promise.all([agentWorker.close(), discoveryWorker.close(), researchWorker.close()]);
-  agentConnection.disconnect();
-  discoveryConnection.disconnect();
-  researchConnection.disconnect();
-  process.exit(0);
+/**
+ * Cierre ordenado: deja de aceptar trabajos, espera a los activos y desconecta.
+ * Con tiempo límite para que una parada nunca quede colgada (los trabajos en
+ * curso quedan reservados y BullMQ los recupera como stalled al reiniciar).
+ */
+const shutdown = async (signal: string): Promise<void> => {
+  console.log(`[worker] ${signal} recibido: cerrando ordenadamente…`);
+  const timeout = new Promise<void>((done) => setTimeout(done, 15_000));
+  try {
+    await Promise.race([
+      Promise.all([agentWorker.close(), discoveryWorker.close(), researchWorker.close()]),
+      timeout,
+    ]);
+  } catch (error) {
+    console.error(`[worker] error al cerrar: ${error instanceof Error ? error.message : 'desconocido'}`);
+  } finally {
+    agentConnection.disconnect();
+    discoveryConnection.disconnect();
+    researchConnection.disconnect();
+    process.exit(0);
+  }
 };
 
-process.on('SIGINT', () => void shutdown());
-process.on('SIGTERM', () => void shutdown());
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
 
 console.log(
   `[worker] escuchando las colas "${QUEUES.AGENT_RUNS}", "${DISCOVERY_QUEUE}" y "${RESEARCH_QUEUE}" en ${redisUrl}`,
