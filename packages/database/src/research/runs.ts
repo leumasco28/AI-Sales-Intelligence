@@ -264,46 +264,69 @@ export async function isCancellationRequested(
   return Boolean(run?.cancelRequestedAt);
 }
 
-/** Estadísticas derivadas de los registros persistidos (no de contadores a ciegas). */
+/**
+ * Estadísticas derivadas de los registros persistidos (no de contadores a ciegas).
+ *
+ * Semántica explícita (ver docs/database/research-counters.md):
+ * - `findingsTotal`: todas las filas de la ejecución (IA + MISSING + correcciones).
+ * - `extractedFindings`: no MISSING, sin correcciones humanas (lo que la IA propuso).
+ * - `missingFindings`: solo MISSING.
+ * - `corrections`: filas nacidas de una corrección humana (`supersedesId`).
+ * - Los contadores almacenados del run se devuelven aparte como `storedCounters`.
+ */
 export async function computeResearchRunStats(
   tx: ResearchTx,
   organizationId: string,
   runId: string,
 ): Promise<{
   sources: number;
-  findings: number;
+  findingsTotal: number;
+  extractedFindings: number;
+  missingFindings: number;
+  corrections: number;
   verified: number;
-  missing: number;
   pendingReview: number;
-  tokensInput: number;
-  tokensOutput: number;
+  findingsByKind: Record<string, number>;
+  storedCounters: { findingsCount: number; missingCount: number; sourcesCount: number };
+  tokensInput: number | null;
+  tokensOutput: number | null;
 }> {
   const run = await tx.researchRun.findFirst({
     where: { id: runId, organizationId },
-    select: { id: true },
+    select: {
+      id: true,
+      sourcesCount: true,
+      findingsCount: true,
+      missingCount: true,
+      tokensInput: true,
+      tokensOutput: true,
+    },
   });
   if (!run) throw new Error('NOT_FOUND: ejecución no encontrada en la organización');
 
-  const [sources, findings] = await Promise.all([
-    tx.researchRun.findFirst({ where: { id: runId }, select: { sourcesCount: true } }),
-    tx.researchFinding.findMany({
-      where: { researchRunId: runId, organizationId },
-      select: { kind: true, verificationStatus: true, reviewStatus: true },
-    }),
-  ]);
-
-  const invocations = await tx.researchRun.findFirst({
-    where: { id: runId },
-    select: { tokensInput: true, tokensOutput: true },
+  const findings = await tx.researchFinding.findMany({
+    where: { researchRunId: runId, organizationId },
+    select: { kind: true, verificationStatus: true, reviewStatus: true, supersedesId: true },
   });
 
+  const byKind: Record<string, number> = {};
+  for (const finding of findings) byKind[finding.kind] = (byKind[finding.kind] ?? 0) + 1;
+
   return {
-    sources: sources?.sourcesCount ?? 0,
-    findings: findings.length,
-    verified: findings.filter((finding) => finding.verificationStatus === 'HUMAN_VERIFIED').length,
-    missing: findings.filter((finding) => finding.kind === 'MISSING').length,
-    pendingReview: findings.filter((finding) => finding.reviewStatus === 'PENDING').length,
-    tokensInput: invocations?.tokensInput ?? 0,
-    tokensOutput: invocations?.tokensOutput ?? 0,
+    sources: run.sourcesCount,
+    findingsTotal: findings.length,
+    extractedFindings: findings.filter((f) => f.kind !== 'MISSING' && f.supersedesId === null).length,
+    missingFindings: findings.filter((f) => f.kind === 'MISSING').length,
+    corrections: findings.filter((f) => f.supersedesId !== null).length,
+    verified: findings.filter((f) => f.verificationStatus === 'HUMAN_VERIFIED').length,
+    pendingReview: findings.filter((f) => f.reviewStatus === 'PENDING').length,
+    findingsByKind: byKind,
+    storedCounters: {
+      findingsCount: run.findingsCount,
+      missingCount: run.missingCount,
+      sourcesCount: run.sourcesCount,
+    },
+    tokensInput: run.tokensInput,
+    tokensOutput: run.tokensOutput,
   };
 }

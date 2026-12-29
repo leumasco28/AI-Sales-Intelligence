@@ -2,6 +2,22 @@
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [No publicado] — Auditoría de cierre Sprint 03
+
+### Corregido
+- **Semántica de `HUMAN_VERIFIED`**: aceptar un hallazgo ya no lo marca como verificado. La
+  verificación requiere una corrección explícita a `VERIFIED_FACT` con procedimiento documentado
+  y evidencia válida. El historial conserva el método, el responsable y la fecha.
+- **Stats explícitas**: `computeResearchRunStats` distingue hallazgos extraídos, `MISSING`,
+  correcciones humanas y contadores almacenados (antes había dos semánticas de "findings" en la API).
+- Los tokens desconocidos se devuelven como `null`, no como `0`.
+
+### Añadido
+- `docs/database/research-counters.md`: definición de cada contador y SQL de reproducción.
+- `docs/architecture/research-worker-recovery.md`: qué se probó realmente en la caída abrupta y
+  qué queda cubierto solo de forma indirecta.
+- Pruebas de coherencia de contadores y de la nueva semántica de aceptación/verificación.
+
 ## [No publicado] — Prueba integral Sprint 03
 
 ### Corregido

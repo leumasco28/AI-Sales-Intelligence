@@ -196,7 +196,7 @@ async function main(): Promise<void> {
       { decision: 'ACCEPTED', note: 'Revisado en la prueba E2E' }, token,
     );
     check(accepted.status === 200 && accepted.data.reviewStatus === 'ACCEPTED', 'se acepta un hallazgo con evidencia', accepted.data);
-    check(accepted.data.verificationStatus === 'HUMAN_VERIFIED', 'queda HUMAN_VERIFIED por revisión humana');
+    check(accepted.data.verificationStatus !== 'HUMAN_VERIFIED', 'aceptar NO eleva a HUMAN_VERIFIED (no es verificación)');
   }
 
   if (withoutEvidence) {

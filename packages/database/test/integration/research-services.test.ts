@@ -223,7 +223,8 @@ integrationTest('hallazgos: idempotencia, evidencia múltiple y corroboración',
     const afterHuman = await prisma.$transaction((tx) =>
       addCorroboratingEvidence(tx, finding.id, s1.source.id, 'cita repetida'),
     );
-    assert.equal(afterHuman.verificationStatus, 'HUMAN_VERIFIED');
+    // Aceptar NO verifica: el estado de verificación se conserva y la nueva evidencia no lo degrada.
+    assert.equal(afterHuman.verificationStatus, 'CORROBORATED');
   } finally {
     await prisma.organization.delete({ where: { id: f.organization.id } });
     await prisma.organization.delete({ where: { id: f.otherOrganization.id } });
@@ -341,6 +342,8 @@ integrationTest('solo MANAGER puede marcar VERIFIED_FACT', async () => {
         kind: 'SOURCE_REPORTED',
         confidence: 0.6,
         extractionMethod: 'AI_EXTRACTION',
+        // VERIFIED_FACT exige evidencia: se aporta una cita válida.
+        evidenceQuote: 'Cita que respalda la afirmación',
       },
     });
 
@@ -559,7 +562,7 @@ integrationTest('runs: idempotencia, estado terminal único, cancelación y esta
 
     // Estadísticas derivadas de registros reales.
     const stats = await prisma.$transaction((tx) => computeResearchRunStats(tx, f.organization.id, created.run.id));
-    assert.equal(stats.findings, 0);
+    assert.equal(stats.findingsTotal, 0);
     assert.equal(stats.pendingReview, 0);
   } finally {
     await prisma.organization.delete({ where: { id: f.organization.id } });
@@ -635,10 +638,24 @@ integrationTest('reglas de aceptación: evidencia obligatoria, descarte libre y 
         decision: 'ACCEPTED',
       }),
     );
-    assert.equal(aceptado.verificationStatus, 'HUMAN_VERIFIED');
+    // Aceptar no equivale a verificar: no se eleva a HUMAN_VERIFIED.
+    assert.equal(aceptado.verificationStatus, 'UNVERIFIED');
 
     // 3. VERIFIED_FACT exige procedimiento de verificación documentado.
-    const paraVerificar = await make('para-verificar');
+    const paraVerificar = await prisma.researchFinding.create({
+      data: {
+        organizationId: f.organization.id,
+        researchRunId: run,
+        prospectId: f.prospect.id,
+        findingKey: 'para-verificar',
+        category: 'ACTIVITY',
+        claim: 'Afirmación para verificar',
+        kind: 'SOURCE_REPORTED',
+        confidence: 0.5,
+        extractionMethod: 'AI_EXTRACTION',
+        evidenceQuote: 'Cita de la fuente original',
+      },
+    });
     await assert.rejects(
       () =>
         prisma.$transaction((tx) =>

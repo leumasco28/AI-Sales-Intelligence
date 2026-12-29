@@ -225,7 +225,8 @@ integrationTest('HYPOTHESIS: rechazo sin evidencia, aceptación con evidencia y 
     assert.equal(stored.kind, 'HYPOTHESIS');
     assert.notEqual(stored.kind, 'VERIFIED_FACT');
     assert.equal(stored.reviewStatus, 'ACCEPTED');
-    assert.equal(stored.verificationStatus, 'HUMAN_VERIFIED');
+    // Aceptar no verifica: sigue UNVERIFIED y nunca se convierte en VERIFIED_FACT.
+    assert.equal(stored.verificationStatus, 'UNVERIFIED');
     assert.equal(stored.reviewedBy != null, true);
 
     // 4. Auditoría: queda registrada la revisión.
@@ -242,6 +243,132 @@ integrationTest('HYPOTHESIS: rechazo sin evidencia, aceptación con evidencia y 
     });
     assert.equal(cross.statusCode, 404, cross.body);
     assert.equal((await app.prisma.researchFinding.findUniqueOrThrow({ where: { id: hypothesis.id } })).reviewStatus, 'ACCEPTED');
+  } finally {
+    await app.close();
+  }
+});
+
+integrationTest('los contadores del run y los registros persistidos son coherentes', async () => {
+  const app = await buildApp({ logger: false });
+  try {
+    // Escenario con hallazgos de IA, un MISSING y una corrección humana, cerrado con
+    // los servicios reales de persistencia (sin depender del worker ni de ai-core).
+    const { closeResearchRun } = await import('@ai-sales/database');
+    const s = await session(app, 'counters');
+    const base = `/api/v1/organizations/${s.organizationId}`;
+
+    const run = await app.prisma.researchRun.create({
+      data: {
+        organizationId: s.organizationId,
+        prospectId: s.prospectId,
+        idempotencyKey: `counters-${RUN_ID}`,
+        providers: ['manual'],
+        inputNotes: 'Nota de prueba de contadores.',
+      },
+    });
+
+    const create = (key: string, kind: string, extra: Record<string, unknown> = {}) =>
+      app.prisma.researchFinding.create({
+        data: {
+          organizationId: s.organizationId, researchRunId: run.id, prospectId: s.prospectId,
+          findingKey: key, category: 'ACTIVITY', claim: `Afirmación ${key}`, kind: kind as never,
+          confidence: 0.5, extractionMethod: 'AI_EXTRACTION', ...extra,
+        },
+      });
+    await create(`sr1-${RUN_ID}`, 'SOURCE_REPORTED', { evidenceQuote: 'cita' });
+    await create(`sr2-${RUN_ID}`, 'SOURCE_REPORTED');
+    await create(`ai1-${RUN_ID}`, 'AI_INTERPRETATION');
+    await create(`miss-${RUN_ID}`, 'MISSING');
+    // Corrección humana: fila nueva que sustituye a sr2.
+    const original = await app.prisma.researchFinding.findFirstOrThrow({ where: { researchRunId: run.id, findingKey: `sr2-${RUN_ID}` } });
+    const correction = await create(`corr-${RUN_ID}`, 'SOURCE_REPORTED', { supersedesId: original.id, extractionMethod: 'MANUAL' });
+    void correction;
+
+    await app.prisma.$transaction((tx) =>
+      closeResearchRun(tx, {
+        organizationId: s.organizationId,
+        runId: run.id,
+        status: 'SUCCEEDED',
+        sourcesCount: 3,
+        // La IA extrajo 3 hallazgos no MISSING y 1 MISSING (la corrección es humana).
+        findingsCount: 3,
+        missingCount: 1,
+      }),
+    );
+
+    const detail = await app.inject({ method: 'GET', url: `${base}/research-runs/${run.id}`, headers: s.auth });
+    const stats = await app.inject({ method: 'GET', url: `${base}/research-runs/${run.id}/stats`, headers: s.auth });
+    const findings = await app.inject({ method: 'GET', url: `${base}/research-runs/${run.id}/findings`, headers: s.auth });
+
+    assert.equal(detail.statusCode, 200);
+    assert.equal(stats.statusCode, 200);
+    assert.equal(findings.statusCode, 200);
+
+    const d = detail.json() as { findingsCount: number; missingCount: number; sourcesCount: number };
+    const st = stats.json() as {
+      findingsTotal: number; extractedFindings: number; missingFindings: number; corrections: number;
+      findingsByKind: Record<string, number>; storedCounters: { findingsCount: number; missingCount: number; sourcesCount: number };
+      tokensInput: number | null;
+    };
+    const list = findings.json() as { total: number };
+
+    // 1. El desglose coincide con las filas reales.
+    assert.equal(st.findingsTotal, list.total, 'stats y listado cuentan lo mismo');
+    assert.equal(st.findingsTotal, 5);
+    assert.equal(st.extractedFindings + st.missingFindings + st.corrections, st.findingsTotal);
+    assert.equal(st.corrections, 1, 'la corrección humana se cuenta aparte');
+    assert.equal(st.missingFindings, 1);
+
+    // 2. Los contadores almacenados describen la extracción de IA, no todas las filas.
+    assert.equal(st.storedCounters.findingsCount, d.findingsCount);
+    assert.equal(st.storedCounters.missingCount, d.missingCount);
+    assert.equal(st.storedCounters.sourcesCount, d.sourcesCount);
+    assert.ok(d.findingsCount <= st.extractedFindings, 'findingsCount no incluye correcciones humanas');
+    assert.equal(d.missingCount, st.missingFindings);
+    assert.equal(await app.prisma.researchFinding.count({ where: { researchRunId: run.id } }), st.findingsTotal);
+
+    // 3. Los tokens desconocidos son null, nunca 0.
+    assert.equal(st.tokensInput, null);
+  } finally {
+    await app.close();
+  }
+});
+
+integrationTest('aceptar un hallazgo NO lo marca como HUMAN_VERIFIED', async () => {
+  const app = await buildApp({ logger: false });
+  try {
+    const s = await session(app, 'accept-semantics');
+    const base = `/api/v1/organizations/${s.organizationId}`;
+    const run = await app.prisma.researchRun.create({
+      data: { organizationId: s.organizationId, prospectId: s.prospectId, idempotencyKey: `accept-${RUN_ID}` },
+    });
+    const finding = await app.prisma.researchFinding.create({
+      data: {
+        organizationId: s.organizationId, researchRunId: run.id, prospectId: s.prospectId,
+        findingKey: `accept-${RUN_ID}`, category: 'ACTIVITY', claim: 'Afirmación reportada por una fuente',
+        kind: 'SOURCE_REPORTED', confidence: 0.6, extractionMethod: 'AI_EXTRACTION', evidenceQuote: 'Cita de la fuente',
+      },
+    });
+
+    const accepted = await app.inject({
+      method: 'PATCH', url: `${base}/research-findings/${finding.id}/review`,
+      headers: s.auth, payload: { decision: 'ACCEPTED' },
+    });
+    assert.equal(accepted.statusCode, 200, accepted.body);
+    const body = accepted.json() as { reviewStatus: string; verificationStatus: string };
+    assert.equal(body.reviewStatus, 'ACCEPTED');
+    assert.notEqual(body.verificationStatus, 'HUMAN_VERIFIED', 'aceptar no equivale a verificar');
+
+    const stored = await app.prisma.researchFinding.findUniqueOrThrow({ where: { id: finding.id } });
+    assert.equal(stored.kind, 'SOURCE_REPORTED', 'aceptar no convierte en VERIFIED_FACT');
+
+    // La verificación explícita sí lo eleva, pero exige método documentado.
+    const verified = await app.inject({
+      method: 'PATCH', url: `${base}/research-findings/${finding.id}/review`,
+      headers: s.auth,
+      payload: { decision: 'CORRECTED', corrections: { kind: 'VERIFIED_FACT' }, verificationMethod: 'Llamada al número publicado en la web oficial' },
+    });
+    assert.equal(verified.statusCode, 200, verified.body);
   } finally {
     await app.close();
   }

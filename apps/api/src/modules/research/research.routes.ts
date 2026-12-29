@@ -3,6 +3,7 @@ import type { Queue } from 'bullmq';
 import type { Prisma } from '@ai-sales/database';
 import {
   reserveResearchRunWithinQuota,
+  computeResearchRunStats,
   getCorrectionHistory,
   requestResearchRunCancellation,
   reviewFinding,
@@ -181,34 +182,21 @@ export async function researchRoutes(
   app.get(`${base}/research-runs/:runId/stats`, { preHandler: [requireMembership('VIEWER')] }, async (request, reply) => {
     const membership = membershipOf(request);
     const { runId } = parse(runParams, request.params);
-    const organizationId = membership.organizationId;
 
     const run = await app.prisma.researchRun.findFirst({
-      where: { id: runId, organizationId },
+      where: { id: runId, organizationId: membership.organizationId },
       select: {
-        id: true, status: true, attempts: true, sourcesCount: true, findingsCount: true,
-        missingCount: true, aiCalls: true, tokensInput: true, tokensOutput: true,
-        providerStats: true, errorMessage: true, startedAt: true, finishedAt: true,
+        id: true, status: true, attempts: true, aiCalls: true, providerStats: true,
+        errorMessage: true, startedAt: true, finishedAt: true,
       },
     });
     if (!run) throw new NotFoundError('Ejecución no encontrada');
 
-    const [byKind, pendingReview] = await Promise.all([
-      app.prisma.researchFinding.groupBy({
-        by: ['kind'],
-        where: { researchRunId: run.id, organizationId },
-        _count: { _all: true },
-      }),
-      app.prisma.researchFinding.count({
-        where: { researchRunId: run.id, organizationId, reviewStatus: 'PENDING' },
-      }),
-    ]);
-
-    return reply.send({
-      ...run,
-      pendingReview,
-      findingsByKind: Object.fromEntries(byKind.map((row) => [row.kind, row._count._all])),
-    });
+    // Un único desglose con semántica explícita (ver docs/database/research-counters.md).
+    const stats = await app.prisma.$transaction((tx) =>
+      computeResearchRunStats(tx, membership.organizationId, runId),
+    );
+    return reply.send({ ...run, ...stats });
   });
 
   app.get(`${base}/research-runs/:runId/findings`, { preHandler: [requireMembership('VIEWER')] }, async (request, reply) => {

@@ -100,10 +100,16 @@ export async function reviewFinding(
       await assertHasValidEvidence(tx, input.organizationId, finding.id);
     }
 
-    const verificationStatus = input.decision === 'ACCEPTED' ? 'HUMAN_VERIFIED' : 'REJECTED';
+    // Aceptar o descartar una revisión NO es verificar la veracidad del hallazgo:
+    // - ACCEPTED: la persona valida que el hallazgo es útil y está bien formado; el
+    //   estado de verificación NO se eleva (se conserva el que tuviera).
+    // - REJECTED: se descarta y se marca REJECTED.
+    // HUMAN_VERIFIED solo se alcanza con una corrección explícita a VERIFIED_FACT,
+    // que exige procedimiento documentado y evidencia válida.
+    const verificationStatus = input.decision === 'ACCEPTED' ? finding.verificationStatus : 'REJECTED';
     assertFindingInvariants({
       kind: finding.kind,
-      verificationStatus,
+      verificationStatus: verificationStatus as never,
       reviewStatus: input.decision,
       extractionMethod: finding.extractionMethod,
       hasCorrection: false,
@@ -160,6 +166,10 @@ export async function reviewFinding(
   // VERIFIED_FACT exige un procedimiento documentado: no basta con afirmarlo.
   if (nextKind === 'VERIFIED_FACT' && (!input.verificationMethod || input.verificationMethod.trim().length < 10)) {
     throw new Error('VERIFICATION_REQUIRED: VERIFIED_FACT exige un procedimiento de verificación documentado');
+  }
+  // ...y evidencia válida de la misma organización asociada al hallazgo.
+  if (nextKind === 'VERIFIED_FACT') {
+    await assertHasValidEvidence(tx, input.organizationId, finding.id);
   }
 
   const changes: CorrectionChanges[] = [];
