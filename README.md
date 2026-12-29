@@ -1,102 +1,129 @@
 # AI Sales Intelligence
 
-Plataforma multi-tenant de inteligencia comercial para crear perfiles de negocio, lanzar campañas de prospección,
-investigar empresas con asistencia de IA, calificar prospectos y gestionar aprobaciones humanas antes de cualquier comunicación.
+Plataforma multi-tenant de inteligencia comercial: perfiles de negocio, campañas de prospección,
+investigación de empresas asistida por IA, evaluaciones comerciales independientes por negocio y
+revisión humana antes de cualquier decisión.
 
-> **Estado:** MVP en desarrollo supervisado · **Arquitectura:** monorepo modular multi-tenant · **Costo inicial:** cero (todo local).
+> **Versión:** `1.0.0-rc.1` (Production Candidate) · **Arquitectura:** monorepo modular multi-tenant ·
+> **Costo inicial:** cero (todo local, proveedores de IA con nivel gratuito).
 
-## Documentación
+## Estado actual
 
-La especificación técnica completa (objetivos, arquitectura, modelo de datos, agentes y criterios de aceptación)
-está en [`docs/architecture/specification-v1.md`](docs/architecture/specification-v1.md).
-El estado actual y los bloqueos de infraestructura están en [`PROJECT_STATUS.md`](PROJECT_STATUS.md),
-el historial de cambios en [`CHANGELOG.md`](CHANGELOG.md) y el diseño del siguiente sprint en
-[`docs/architecture/sprint-02-design.md`](docs/architecture/sprint-02-design.md).
-Las reglas de contribución para agentes están en [`AGENTS.md`](AGENTS.md).
+| Aspecto | Estado |
+|---|---|
+| Backend, frontend, base de datos, workers | ✅ Completos y probados |
+| Multi-tenant y multi-negocio | ✅ Verificados |
+| IA real (OpenRouter) | ⚠️ Implementada, **no validada** con una clave real |
+| Web Fetcher | ✅ Implementado y probado en local · **deshabilitado** para Internet |
+| Piloto con empresas reales | ⏳ Preparado, pendiente de autorización |
+
+Detalle completo en [`docs/RELEASE_NOTES-1.0.0-rc.1.md`](docs/RELEASE_NOTES-1.0.0-rc.1.md)
+y [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
+
+## Documentación (índice de `.md`)
+
+### Entrada
+| Documento | Contenido |
+|---|---|
+| [`AGENTS.md`](AGENTS.md) | Reglas obligatorias y convenciones para agentes |
+| [`PROJECT_STATUS.md`](PROJECT_STATUS.md) | Estado y próximo paso |
+| [`CHANGELOG.md`](CHANGELOG.md) | Historial de cambios por sprint |
+| [`docs/RELEASE_NOTES-1.0.0-rc.1.md`](docs/RELEASE_NOTES-1.0.0-rc.1.md) | Qué incluye la versión candidata |
+
+### Operación y desarrollo
+| Documento | Contenido |
+|---|---|
+| [`docs/operations/README.md`](docs/operations/README.md) | Uso: arranque, negocios, rúbricas, investigación, evaluación |
+| [`docs/operations/deployment.md`](docs/operations/deployment.md) | Despliegue, backups, restauración y rollback |
+| [`docs/development/local-setup.md`](docs/development/local-setup.md) | Puesta en marcha local |
+
+### Arquitectura y diseños
+| Documento | Contenido |
+|---|---|
+| [`docs/architecture/specification-v1.md`](docs/architecture/specification-v1.md) | Especificación del producto |
+| [`docs/architecture/state-machines.md`](docs/architecture/state-machines.md) | Estados y transiciones |
+| [`docs/architecture/sprint-02-design.md`](docs/architecture/sprint-02-design.md) | Campañas y discovery |
+| [`docs/architecture/sprint-03-research-plan.md`](docs/architecture/sprint-03-research-plan.md) | Investigación y enriquecimiento |
+| [`docs/architecture/sprint-04-design.md`](docs/architecture/sprint-04-design.md) | Investigación real, fetcher seguro y evaluación multi-negocio |
+| [`docs/architecture/sprint-04-pilot-readiness.md`](docs/architecture/sprint-04-pilot-readiness.md) | Preparación del piloto controlado |
+| [`docs/architecture/ai-provider-setup.md`](docs/architecture/ai-provider-setup.md) | Estrategia API-first y modelos gratuitos |
+| [`docs/architecture/campaigns-discovery.md`](docs/architecture/campaigns-discovery.md) | Campañas y descubrimiento |
+| [`docs/architecture/research-worker-recovery.md`](docs/architecture/research-worker-recovery.md) | Recuperación tras caída del worker |
+| [`docs/architecture/frontend-validation.md`](docs/architecture/frontend-validation.md) | Validación funcional del frontend |
+
+### Datos
+| Documento | Contenido |
+|---|---|
+| [`docs/database/source-identity.md`](docs/database/source-identity.md) | Identidad técnica frente a lógica de fuentes |
+| [`docs/database/research-counters.md`](docs/database/research-counters.md) | Definición de contadores y SQL de reproducción |
+| [`docs/database/migration-sprint02.md`](docs/database/migration-sprint02.md) | Migración y reversión segura |
+
+### Benchmark
+| Documento | Contenido |
+|---|---|
+| [`packages/agents/benchmark/RESULTS.md`](packages/agents/benchmark/RESULTS.md) | Resultados medidos por proveedor |
 
 ## Estructura del repositorio
 
 ```text
-ai-sales-intelligence/
+AI-Sales-Intelligence/
 ├── apps/
 │   ├── web/        # React + Vite + TypeScript + Tailwind
 │   ├── api/        # Fastify + Prisma
 │   └── worker/     # Workers de cola (BullMQ)
 ├── packages/
-│   ├── database/   # Esquema y cliente Prisma (fuente oficial de migraciones)
-│   ├── shared/     # Tipos, esquemas de validación y constantes
-│   ├── ai-core/    # Adaptador multimodelo, prompts y validación
-│   ├── agents/     # Discovery, Research, Qualification, Strategy
-│   ├── integrations/
-│   └── workflows/
-├── infrastructure/ # Docker y scripts
-└── docs/           # Arquitectura, base de datos, agentes, API y desarrollo
+│   ├── database/   # Esquema, cliente Prisma y migraciones
+│   ├── shared/     # Contratos Zod, tipos y utilidades
+│   ├── ai-core/    # Contrato AiProvider, adaptadores, catálogo y resiliencia
+│   ├── agents/     # Investigación, perfil empresarial, benchmark
+│   ├── integrations/ # Proveedores de discovery, research y web fetcher
+│   └── workflows/  # Orquestación, colas y ejecución de investigación
+├── docs/           # Arquitectura, operación, base de datos y desarrollo
+└── config/         # Catálogo de modelos de IA
 ```
 
 ## Requisitos
 
-- Node.js >= 20
-- pnpm 9+ (`corepack enable`)
-- Docker Desktop (PostgreSQL y Redis locales)
-- Git
+- Node.js 26 y pnpm 12.
+- PostgreSQL 16 (servicio local).
+- Redis 7 o Memurai (colas y worker).
+- Git.
+- Opcional: clave de OpenRouter para usar IA real (solo modelos gratuitos verificados).
+
+Docker **no** es necesario: se pueden usar servicios nativos.
 
 ## Puesta en marcha
 
-> Guía detallada (Docker o servicios nativos): [`docs/development/local-setup.md`](docs/development/local-setup.md).
+> Guía detallada: [`docs/operations/README.md`](docs/operations/README.md) y
+> [`docs/development/local-setup.md`](docs/development/local-setup.md).
 
-```bash
-# 1. Dependencias
+```powershell
 pnpm install
+Copy-Item .env.example .env      # editar DATABASE_URL, REDIS_URL y JWT_SECRET (nunca versionar)
 
-# 2. Variables de entorno
-cp .env.example .env    # PowerShell: Copy-Item .env.example .env
+pnpm --filter @ai-sales/database db:deploy
+pnpm --filter @ai-sales/database db:generate
 
-# 3. Infraestructura local (PostgreSQL + Redis)
-docker compose up -d
-#    o con el helper: pwsh infrastructure/scripts/start-infra.ps1 -Migrate
-#    sin Docker: servicios nativos (ver docs/development/local-setup.md)
-
-# 4. Base de datos
-pnpm db:generate
-pnpm db:deploy          # aplica las migraciones existentes
-
-# 5. Desarrollo
-pnpm dev
+pnpm --filter @ai-sales/api start      # http://localhost:3000
+pnpm --filter @ai-sales/worker start   # colas agent-runs, discovery y research
+pnpm --filter @ai-sales/web dev        # http://localhost:5173
 ```
 
-La API queda en `http://localhost:3000` (health: `/health`, readiness: `/ready`) y la web en `http://localhost:5173`.
+La API expone `/health` (proceso) y `/ready` (PostgreSQL y Redis).
 
 ## Comandos
 
 | Comando | Descripción |
 |---|---|
-| `pnpm dev` | Levanta todos los paquetes en modo desarrollo |
-| `pnpm build` | Compila el monorepo |
-| `pnpm typecheck` | Verificación de tipos |
-| `pnpm lint` | Análisis estático |
-| `pnpm test` | Pruebas unitarias |
-| `pnpm --filter @ai-sales/api test:integration` | Pruebas de integración (requieren PostgreSQL) |
-| `pnpm --filter @ai-sales/worker test:integration` | Pruebas del worker y cola (requieren PostgreSQL y Redis) |
-| `pnpm db:migrate` | Aplica migraciones de Prisma |
-| `pnpm db:studio` | Explorador de datos de Prisma |
-
-## Checklist del primer hito
-
-- [x] Estructura inicial del repositorio, README, licencia, `.gitignore` y `AGENTS.md`
-- [x] Configuración de pnpm y TypeScript (monorepo y configuración compartida)
-- [x] Docker Compose para PostgreSQL y Redis
-- [x] Proyecto React + Vite (layout, navegación y dashboard inicial)
-- [x] API Fastify (health check, configuración y manejo de errores)
-- [x] Prisma: modelos y cliente; la primera migración se aplica con `pnpm db:migrate`
-- [x] Autenticación (registro, inicio de sesión y contraseñas con scrypt)
-- [x] Organizaciones (crear organización, asociar usuarios y gestionar roles)
-- [x] Perfiles comerciales (crear y editar perfiles)
-- [x] Pruebas y documentación (pruebas unitarias, `AGENTS.md` y especificación en `docs/`)
-
-> **Nota:** la migración de base de datos y las pruebas de integración requieren
-> PostgreSQL y Redis en ejecución (`docker compose up -d`). En entornos sin Docker
-> se pueden correr `pnpm typecheck`, `pnpm test` y `pnpm --filter @ai-sales/web build`.
-
+| `pnpm -r typecheck` | Verificación de tipos de todo el monorepo |
+| `pnpm -r test` | Pruebas unitarias |
+| `pnpm --filter @ai-sales/<paquete> test:integration` | Pruebas de integración (PostgreSQL; worker también Redis) |
+| `pnpm --filter @ai-sales/web build` | Compila el frontend |
+| `pnpm --filter @ai-sales/database db:deploy` | Aplica las migraciones |
+| `pnpm --filter @ai-sales/database db:seed:rubrics <organizationId>` | Siembra las rúbricas de El Regio y KMuffis |
+| `pnpm --filter @ai-sales/agents benchmark:mock` | Benchmark de IA con el control MockProvider |
+| `pnpm --filter @ai-sales/agents benchmark:openrouter` | Benchmark real (requiere `OPENROUTER_API_KEY`) |
+| `pnpm --filter @ai-sales/agents catalog:check` | Verifica que los modelos gratuitos siguen a precio 0 |
 
 ## Principios
 
@@ -104,6 +131,8 @@ La API queda en `http://localhost:3000` (health: `/health`, readiness: `/ready`)
 - Los agentes no acceden a la base de datos: pasan por servicios del backend.
 - Ningún mensaje se envía sin aprobación humana.
 - El contenido web y las respuestas de IA son datos no confiables, nunca instrucciones.
+- La IA nunca asigna `VERIFIED_FACT`: solo una persona, con procedimiento documentado.
+- Solo se usan modelos de precio 0/0 verificado; nunca hay fallback a modelos de pago.
 - Todo funciona localmente sin servicios de pago obligatorios.
 
 ## Licencia
