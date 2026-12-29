@@ -6,12 +6,16 @@ import { config as loadEnv } from 'dotenv';
 import {
   DISCOVERY_JOB,
   DISCOVERY_QUEUE,
+  RESEARCH_JOB,
+  RESEARCH_QUEUE,
   createRedisConnection,
   type DiscoveryJobData,
+  type ResearchJobData,
 } from '@ai-sales/workflows';
 import { JOBS, QUEUES } from './jobs/types.js';
 import { processRunAgent } from './processors/agent-run.js';
 import { processDiscoveryRun } from './processors/discovery-run.js';
+import { processResearchRun } from './processors/research-run.js';
 
 /**
  * Worker de colas. Requiere Redis (`docker compose up -d`).
@@ -40,6 +44,7 @@ const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
 // Cada Worker usa su propia conexión (requisito de las conexiones bloqueantes de BullMQ).
 const agentConnection = new Redis(redisUrl, { maxRetriesPerRequest: null });
 const discoveryConnection = createRedisConnection(redisUrl, 'worker');
+const researchConnection = createRedisConnection(redisUrl, 'worker');
 
 const agentWorker = new Worker(
   QUEUES.AGENT_RUNS,
@@ -72,7 +77,26 @@ const discoveryWorker = new Worker<DiscoveryJobData>(
   },
 );
 
-for (const worker of [agentWorker, discoveryWorker]) {
+const researchWorker = new Worker<ResearchJobData>(
+  RESEARCH_QUEUE,
+  async (job) => {
+    if (job.name !== RESEARCH_JOB) {
+      throw new Error(`Trabajo no soportado: ${job.name}`);
+    }
+    await processResearchRun(job);
+  },
+  {
+    connection: researchConnection,
+    concurrency: 1,
+    // Mismo criterio que Discovery: lock renovable y recuperación de trabajos stalled
+    // tras un reinicio del worker.
+    lockDuration: 120_000,
+    stalledInterval: 30_000,
+    maxStalledCount: 2,
+  },
+);
+
+for (const worker of [agentWorker, discoveryWorker, researchWorker]) {
   worker.on('completed', (job) => {
     console.log(`[worker] completado ${job.id} (${job.name})`);
   });
@@ -85,9 +109,10 @@ for (const worker of [agentWorker, discoveryWorker]) {
 }
 
 const shutdown = async (): Promise<void> => {
-  await Promise.all([agentWorker.close(), discoveryWorker.close()]);
+  await Promise.all([agentWorker.close(), discoveryWorker.close(), researchWorker.close()]);
   agentConnection.disconnect();
   discoveryConnection.disconnect();
+  researchConnection.disconnect();
   process.exit(0);
 };
 
@@ -95,5 +120,5 @@ process.on('SIGINT', () => void shutdown());
 process.on('SIGTERM', () => void shutdown());
 
 console.log(
-  `[worker] escuchando las colas "${QUEUES.AGENT_RUNS}" y "${DISCOVERY_QUEUE}" en ${redisUrl}`,
+  `[worker] escuchando las colas "${QUEUES.AGENT_RUNS}", "${DISCOVERY_QUEUE}" y "${RESEARCH_QUEUE}" en ${redisUrl}`,
 );

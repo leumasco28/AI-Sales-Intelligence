@@ -174,6 +174,79 @@ integrationTest('acceso cross-tenant: B no ve nada de A', async () => {
   }
 });
 
+integrationTest('HYPOTHESIS: rechazo sin evidencia, aceptación con evidencia y sin convertirse en hecho', async () => {
+  const app = await buildApp({ logger: false });
+  try {
+    const s = await session(app, 'hyp');
+    const base = `/api/v1/organizations/${s.organizationId}`;
+
+    const run = await app.inject({
+      method: 'POST', url: `${base}/prospects/${s.prospectId}/research-runs`,
+      headers: s.auth, payload: { providers: ['manual'], notes: 'Observación inicial', idempotencyKey: `hyp-${RUN_ID}` },
+    });
+    const runId = (run.json() as { id: string }).id;
+
+    const hypothesis = await app.prisma.researchFinding.create({
+      data: {
+        organizationId: s.organizationId, researchRunId: runId, prospectId: s.prospectId,
+        findingKey: `hyp-${RUN_ID}`, category: 'NEEDS', claim: 'Podría requerir café para sus salas',
+        kind: 'HYPOTHESIS', confidence: 0.3, extractionMethod: 'AI_EXTRACTION',
+      },
+    });
+
+    // 1. Sin evidencia: se rechaza la aceptación.
+    const withoutEvidence = await app.inject({
+      method: 'PATCH', url: `${base}/research-findings/${hypothesis.id}/review`,
+      headers: s.auth, payload: { decision: 'ACCEPTED' },
+    });
+    assert.equal(withoutEvidence.statusCode, 409, withoutEvidence.body);
+    assert.equal((withoutEvidence.json() as { error: { code: string } }).error.code, 'EVIDENCE_REQUIRED');
+
+    // 2. Con evidencia válida de la misma organización: se acepta.
+    const source = await app.inject({
+      method: 'POST', url: `${base}/prospects/${s.prospectId}/research-notes`,
+      headers: s.auth, payload: { notes: 'La recepción sirve café a los visitantes.' },
+    });
+    assert.equal(source.statusCode, 201, source.body);
+    const sourceId = (source.json() as { sourceId: string }).sourceId;
+
+    await app.prisma.researchFindingEvidence.create({
+      data: { findingId: hypothesis.id, sourceId, quote: 'La recepción sirve café a los visitantes.' },
+    });
+
+    const accepted = await app.inject({
+      method: 'PATCH', url: `${base}/research-findings/${hypothesis.id}/review`,
+      headers: s.auth, payload: { decision: 'ACCEPTED', note: 'Evidencia suficiente para aceptarla' },
+    });
+    assert.equal(accepted.statusCode, 200, accepted.body);
+
+    // 3. Conserva el tipo HYPOTHESIS y nunca se convierte en VERIFIED_FACT.
+    const stored = await app.prisma.researchFinding.findUniqueOrThrow({ where: { id: hypothesis.id } });
+    assert.equal(stored.kind, 'HYPOTHESIS');
+    assert.notEqual(stored.kind, 'VERIFIED_FACT');
+    assert.equal(stored.reviewStatus, 'ACCEPTED');
+    assert.equal(stored.verificationStatus, 'HUMAN_VERIFIED');
+    assert.equal(stored.reviewedBy != null, true);
+
+    // 4. Auditoría: queda registrada la revisión.
+    const activity = await app.prisma.activity.findFirst({
+      where: { organizationId: s.organizationId, prospectId: s.prospectId, activityType: 'PROSPECT_REVIEWED' },
+    });
+    assert.ok(activity);
+
+    // 5. Aislamiento: otra organización no puede revisarla.
+    const other = await session(app, 'hyp-other');
+    const cross = await app.inject({
+      method: 'PATCH', url: `/api/v1/organizations/${other.organizationId}/research-findings/${hypothesis.id}/review`,
+      headers: other.auth, payload: { decision: 'REJECTED' },
+    });
+    assert.equal(cross.statusCode, 404, cross.body);
+    assert.equal((await app.prisma.researchFinding.findUniqueOrThrow({ where: { id: hypothesis.id } })).reviewStatus, 'ACCEPTED');
+  } finally {
+    await app.close();
+  }
+});
+
 integrationTest('permisos por rol: VIEWER no crea ni revisa; RESEARCHER revisa pero no verifica', async () => {
   const app = await buildApp({ logger: false });
   try {

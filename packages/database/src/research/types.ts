@@ -8,6 +8,7 @@ import type { PrismaClient } from '@prisma/client';
 
 export type ResearchDb = Pick<
   PrismaClient,
+  | 'activity'
   | 'campaign'
   | 'campaignProspect'
   | 'prospect'

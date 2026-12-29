@@ -83,8 +83,16 @@ export async function researchRoutes(
       const limits = resolveCampaignLimits(campaignLimits);
 
       const runCount = await app.prisma.researchRun.count({ where: { prospectId, organizationId } });
-      if (runCount >= limits.maxDiscoveryRuns * 5) {
-        throw new ConflictError('Límite de ejecuciones de investigación alcanzado', 'CAMPAIGN_LIMIT_EXCEEDED');
+      // Cuota propia de Research: no reutiliza los límites de Discovery.
+      const organization = await app.prisma.organization.findUniqueOrThrow({
+        where: { id: organizationId },
+        select: { maxResearchRunsPerProspect: true },
+      });
+      if (runCount >= organization.maxResearchRunsPerProspect) {
+        throw new ConflictError(
+          `Límite de ejecuciones de investigación por prospecto alcanzado (${organization.maxResearchRunsPerProspect})`,
+          'RESEARCH_RUN_LIMIT_EXCEEDED',
+        );
       }
 
       const { run, replayed } = await createPendingResearchRun(app.prisma, {
@@ -99,7 +107,11 @@ export async function researchRoutes(
         createdBy: request.user.sub,
       });
 
-      if (replayed) return reply.code(200).send({ ...run, replayed: true });
+      if (replayed) {
+        // `queued` refleja si el trabajo existe realmente en la cola, no una suposición.
+        const job = queue ? await queue.getJob(run.id) : undefined;
+        return reply.code(200).send({ ...run, replayed: true, queued: Boolean(job) });
+      }
 
       if (!queue) {
         return reply.code(202).send({

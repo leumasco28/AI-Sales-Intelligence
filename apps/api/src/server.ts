@@ -1,16 +1,17 @@
-import { createDiscoveryQueue } from '@ai-sales/workflows';
+import { createDiscoveryQueue, createResearchQueue } from '@ai-sales/workflows';
 import { buildApp } from './app.js';
 import { env } from './config/env.js';
 
-// La cola solo se crea si hay Redis configurado; sin ella la API sigue funcionando
-// y las operaciones de discovery responden 503 de forma explícita.
+// Las colas solo se crean si hay Redis configurado; sin él la API sigue funcionando
+// y las operaciones de discovery/research lo indican de forma explícita.
 const discoveryQueue = env.REDIS_URL ? createDiscoveryQueue(env.REDIS_URL) : null;
-const app = await buildApp({ discoveryQueue });
+const researchQueue = env.REDIS_URL ? createResearchQueue(env.REDIS_URL) : null;
+const app = await buildApp({ discoveryQueue, researchQueue });
 
 const shutdown = async (signal: string): Promise<void> => {
   app.log.info({ signal }, 'Apagando la API');
   try {
-    if (discoveryQueue) await discoveryQueue.close();
+    await Promise.all([discoveryQueue?.close(), researchQueue?.close()]);
     await app.close();
     process.exit(0);
   } catch (error) {

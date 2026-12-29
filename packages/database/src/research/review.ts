@@ -122,6 +122,21 @@ export async function reviewFinding(
       select: { id: true, reviewStatus: true, verificationStatus: true },
     });
 
+    // Auditoría de la acción humana (misma transacción que el cambio).
+    await tx.activity.create({
+      data: {
+        organizationId: input.organizationId,
+        prospectId: finding.prospectId,
+        userId: input.userId,
+        activityType: 'PROSPECT_REVIEWED',
+        description:
+          input.decision === 'ACCEPTED'
+            ? `Hallazgo aceptado (${finding.kind})`
+            : `Hallazgo rechazado (${finding.kind})`,
+        metadata: { findingId: finding.id, decision: input.decision },
+      },
+    });
+
     return {
       findingId: updated.id,
       reviewStatus: updated.reviewStatus,
@@ -221,6 +236,17 @@ export async function reviewFinding(
       reason: input.correctionReason ?? null,
     },
     select: { id: true },
+  });
+
+  await tx.activity.create({
+    data: {
+      organizationId: finding.organizationId,
+      prospectId: finding.prospectId,
+      userId: input.userId,
+      activityType: 'PROSPECT_CORRECTED',
+      description: `Hallazgo corregido: ${changes.map((change) => change.field).join(', ')}`,
+      metadata: { findingId: finding.id, replacementId: replacement.id, correctionId: correction.id },
+    },
   });
 
   return {

@@ -2,6 +2,23 @@
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [No publicado] — Sprint 03 (Fase 5 completada)
+
+### Añadido
+- Worker de la cola `research` (BullMQ): encolado desde la API, `jobId = researchRunId`, recuperación
+  de trabajos stalled tras reinicio, cancelación cooperativa y cierre de estados.
+- Cuota propia de Research por organización (`Organization.maxResearchRunsPerProspect`, 50 por
+  defecto), independiente de los límites de Discovery.
+- Auditoría (`Activity`) de cada aceptación, rechazo y corrección de hallazgos.
+- Prueba HTTP de `HYPOTHESIS`: rechazo sin evidencia, aceptación con evidencia, conservación del tipo
+  y aislamiento multi-tenant.
+- 16 pruebas de integración del worker/cola con PostgreSQL y Redis reales.
+
+### Cambiado
+- `queued` en la respuesta de ejecuciones refleja el trabajo real en la cola, no una suposición.
+- Errores definitivos del worker (campaña no disponible, proveedor no configurado) marcan el run
+  como `FAILED` antes de descartar el job.
+
 ## [No publicado] — Sprint 03 (Fase 4 completada)
 
 ### Añadido
