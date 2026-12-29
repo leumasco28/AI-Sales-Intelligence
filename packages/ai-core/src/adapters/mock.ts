@@ -1,5 +1,5 @@
 import { AiProviderError } from '../errors.js';
-import type { AiProvider, CompletionRequest, CompletionResponse } from '../providers/types.js';
+import { buildUsage, type AiProvider, type CompletionRequest, type CompletionResponse } from '../providers/types.js';
 
 /**
  * Escenarios que simula `MockProvider`:
@@ -217,7 +217,7 @@ export class MockProvider implements AiProvider {
       text,
       provider: this.id,
       model: this.model,
-      usage: { inputTokens: null, outputTokens: null },
+      usage: buildUsage(null, null),
     };
   }
 

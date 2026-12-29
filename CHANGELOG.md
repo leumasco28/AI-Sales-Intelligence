@@ -2,6 +2,23 @@
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [No publicado] — Sprint 03 (Fase 4 completada)
+
+### Añadido
+- Research HTTP API (`/api/v1/organizations/:organizationId/...`): crear y consultar ejecuciones,
+  listar por prospecto, estadísticas, hallazgos con evidencias, informe, cancelación, revisión de
+  hallazgos con historial, y registro de fuentes/notas manuales.
+- Cola `research` compartida en `@ai-sales/workflows` (productor; el worker llega en la Fase 5).
+- Métricas de uso opcionales en `AiProvider` (`inputTokens`, `outputTokens`, `totalTokens`,
+  `usageAvailable`) con `buildUsage`, sin inventar valores ausentes.
+- `runResearchAgentWithMeta` en `@ai-sales/agents` para propagar las métricas sin cambiar el contrato.
+- `describeDomainError`: los errores de dominio se traducen a HTTP coherente (404/403/409/422).
+
+### Cambiado
+- Una hipótesis aceptada conserva su tipo `HYPOTHESIS` (nunca pasa a `VERIFIED_FACT` por aceptación).
+- La revisión requiere `verificationMethod` documentado para corregir a `VERIFIED_FACT` (validado en Zod).
+- `createPendingResearchRun` valida que la campaña pertenezca a la organización y contenga al prospecto.
+
 ## [No publicado] — Sprint 03 (Fase 3 completada)
 
 ### Añadido

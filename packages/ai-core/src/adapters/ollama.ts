@@ -1,5 +1,5 @@
 import { AiProviderError } from '../errors.js';
-import type { AiProvider, CompletionRequest, CompletionResponse } from '../providers/types.js';
+import { buildUsage, type AiProvider, type CompletionRequest, type CompletionResponse } from '../providers/types.js';
 
 interface OllamaChatResponse {
   model?: string;
@@ -42,10 +42,7 @@ export class OllamaProvider implements AiProvider {
       text: data.message?.content ?? '',
       provider: this.id,
       model: data.model ?? this.model,
-      usage: {
-        inputTokens: data.prompt_eval_count ?? null,
-        outputTokens: data.eval_count ?? null,
-      },
+      usage: buildUsage(data.prompt_eval_count ?? null, data.eval_count ?? null),
     };
   }
 }

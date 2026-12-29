@@ -91,7 +91,12 @@ test('parsea texto, modelo y uso de la respuesta', async () => {
   assert.equal(response.text, '{"ok":true}');
   assert.equal(response.provider, 'freellmapi');
   assert.equal(response.model, 'served-model');
-  assert.deepEqual(response.usage, { inputTokens: 11, outputTokens: 7 });
+  assert.deepEqual(response.usage, {
+    inputTokens: 11,
+    outputTokens: 7,
+    totalTokens: 18,
+    usageAvailable: true,
+  });
 });
 
 test('una respuesta no-ok lanza AiProviderError sin filtrar la clave', async () => {

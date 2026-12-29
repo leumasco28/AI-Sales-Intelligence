@@ -42,6 +42,36 @@ export function createDiscoveryQueue(redisUrl: string): Queue<DiscoveryJobData> 
   });
 }
 
+// ---------------------------------------------------------------------------
+// Research (Sprint 03): mismo patrón. El worker que la consume llega en la Fase 5.
+// ---------------------------------------------------------------------------
+
+export const RESEARCH_QUEUE = 'research';
+export const RESEARCH_JOB = 'research-run';
+
+export interface ResearchJobData {
+  organizationId: string;
+  researchRunId: string;
+}
+
+export function createResearchQueue(redisUrl: string): Queue<ResearchJobData> {
+  return new Queue<ResearchJobData>(RESEARCH_QUEUE, {
+    connection: createRedisConnection(redisUrl, 'producer'),
+  });
+}
+
+/** Encola una ejecución; `jobId = researchRunId` evita ejecuciones duplicadas. */
+export async function enqueueResearchRun(
+  queue: Queue<ResearchJobData>,
+  data: ResearchJobData,
+): Promise<string> {
+  const job = await queue.add(RESEARCH_JOB, data, {
+    ...DISCOVERY_JOB_OPTIONS,
+    jobId: data.researchRunId,
+  });
+  return job.id ?? data.researchRunId;
+}
+
 /**
  * Encola una ejecución. `jobId = discoveryRunId` garantiza que BullMQ nunca
  * procese dos trabajos para la misma ejecución.

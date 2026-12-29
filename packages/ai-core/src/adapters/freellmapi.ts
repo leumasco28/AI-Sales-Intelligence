@@ -1,5 +1,5 @@
 import { AiProviderError } from '../errors.js';
-import type { AiProvider, CompletionRequest, CompletionResponse } from '../providers/types.js';
+import { buildUsage, type AiProvider, type CompletionRequest, type CompletionResponse } from '../providers/types.js';
 
 /**
  * SUPUESTO: la API de FreeLLMAPI es compatible con la de OpenAI
@@ -69,10 +69,7 @@ export class FreeLLMAPIProvider implements AiProvider {
       text: data.choices?.[0]?.message?.content ?? '',
       provider: this.id,
       model: data.model ?? this.model,
-      usage: {
-        inputTokens: data.usage?.prompt_tokens ?? null,
-        outputTokens: data.usage?.completion_tokens ?? null,
-      },
+      usage: buildUsage(data.usage?.prompt_tokens ?? null, data.usage?.completion_tokens ?? null),
     };
   }
 }

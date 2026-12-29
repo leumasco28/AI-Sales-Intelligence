@@ -187,10 +187,18 @@ export const reviewFindingSchema = z
       })
       .optional(),
     correctionReason: z.string().max(500).optional(),
+    /** Obligatorio al corregir a VERIFIED_FACT: procedimiento de verificación documentado. */
+    verificationMethod: z.string().max(1000).optional(),
   })
   .refine((value) => value.decision !== 'CORRECTED' || Boolean(value.corrections), {
     message: 'CORRECTED requiere correcciones',
-  });
+  })
+  .refine(
+    (value) =>
+      value.corrections?.kind !== 'VERIFIED_FACT' ||
+      Boolean(value.verificationMethod && value.verificationMethod.trim().length >= 10),
+    { message: 'VERIFIED_FACT exige un procedimiento de verificación documentado', path: ['verificationMethod'] },
+  );
 export type ReviewFindingInput = z.infer<typeof reviewFindingSchema>;
 
 // ---------------------------------------------------------------------------

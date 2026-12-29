@@ -28,14 +28,47 @@ export async function runResearchAgent(
   provider: AiProvider,
   input: ResearchAgentInput,
 ): Promise<ResearchExtractionOutput> {
+  const { output } = await runResearchAgentWithMeta(provider, input);
+  return output;
+}
+
+/** Métricas opcionales de una llamada; los valores desconocidos se conservan como null. */
+export interface ResearchAgentMeta {
+  provider: string | null;
+  model: string | null
+  tokensInput: number | null;
+  tokensOutput: number | null;
+  totalTokens: number | null;
+  usageAvailable: boolean;
+}
+
+/**
+ * Igual que `runResearchAgent`, pero devuelve también las métricas de uso
+ * disponibles. No se estiman valores ausentes y la falta de métricas nunca
+ * interrumpe la investigación.
+ */
+export async function runResearchAgentWithMeta(
+  provider: AiProvider,
+  input: ResearchAgentInput,
+): Promise<{ output: ResearchExtractionOutput; meta: ResearchAgentMeta }> {
   const data = researchAgentInputSchema.parse(input);
 
   if (data.sources.length === 0) {
     return {
-      summary: 'No hay fuentes disponibles para investigar.',
-      fitAssessment: { level: 'UNKNOWN', rationale: 'Sin fuentes que analizar.' },
-      findings: [],
-      missing: ['Sin fuentes suministradas'],
+      output: {
+        summary: 'No hay fuentes disponibles para investigar.',
+        fitAssessment: { level: 'UNKNOWN', rationale: 'Sin fuentes que analizar.' },
+        findings: [],
+        missing: ['Sin fuentes suministradas'],
+      },
+      meta: {
+        provider: provider.id,
+        model: provider.model,
+        tokensInput: null,
+        tokensOutput: null,
+        totalTokens: null,
+        usageAvailable: false,
+      },
     };
   }
 
@@ -75,5 +108,16 @@ export async function runResearchAgent(
 
   const output = parseAiJson(researchExtractionOutputSchema, response.text);
   assertAiExtractionAllowed(output, data.sources.length);
-  return output;
+
+  return {
+    output,
+    meta: {
+      provider: response.provider ?? provider.id,
+      model: response.model ?? provider.model,
+      tokensInput: response.usage?.inputTokens ?? null,
+      tokensOutput: response.usage?.outputTokens ?? null,
+      totalTokens: response.usage?.totalTokens ?? null,
+      usageAvailable: response.usage?.usageAvailable ?? false,
+    },
+  };
 }

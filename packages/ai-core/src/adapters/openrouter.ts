@@ -1,5 +1,5 @@
 import { AiProviderError } from '../errors.js';
-import type { AiProvider, CompletionRequest, CompletionResponse } from '../providers/types.js';
+import { buildUsage, type AiProvider, type CompletionRequest, type CompletionResponse } from '../providers/types.js';
 
 interface OpenRouterResponse {
   model?: string;
@@ -43,10 +43,7 @@ export class OpenRouterProvider implements AiProvider {
       text: data.choices?.[0]?.message?.content ?? '',
       provider: this.id,
       model: data.model ?? this.model,
-      usage: {
-        inputTokens: data.usage?.prompt_tokens ?? null,
-        outputTokens: data.usage?.completion_tokens ?? null,
-      },
+      usage: buildUsage(data.usage?.prompt_tokens ?? null, data.usage?.completion_tokens ?? null),
     };
   }
 }

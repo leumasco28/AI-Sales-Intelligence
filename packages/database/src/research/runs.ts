@@ -54,10 +54,20 @@ export async function createPendingResearchRun(
   if (!prospect) throw new Error('NOT_FOUND: prospecto no encontrado en la organización');
 
   if (input.campaignId) {
-    const campaign = await db.$transaction((tx) =>
-      tx.researchRun.findFirst({ where: { campaignId: input.campaignId, organizationId: input.organizationId }, select: { id: true } }),
-    );
-    void campaign; // La campaña se valida en la Fase 4 con el servicio de campañas.
+    // La campaña debe ser de la organización y contener al prospecto.
+    const campaign = await db.campaign.findFirst({
+      where: { id: input.campaignId, organizationId: input.organizationId },
+      select: { id: true },
+    });
+    if (!campaign) throw new Error('NOT_FOUND: campaña no encontrada en la organización');
+
+    const linked = await db.campaignProspect.findUnique({
+      where: { campaignId_prospectId: { campaignId: input.campaignId, prospectId: input.prospectId } },
+      select: { campaignId: true },
+    });
+    if (!linked) {
+      throw new Error('CONFLICT: el prospecto no pertenece a la campaña indicada');
+    }
   }
 
   const created = await db.researchRun.create({

@@ -13,12 +13,17 @@ import { prospectRoutes } from './modules/prospects/prospects.routes.js';
 import { approvalRoutes } from './modules/approvals/approvals.routes.js';
 import { activityRoutes } from './modules/activities/activities.routes.js';
 import { discoveryRoutes } from './modules/discovery/discovery.routes.js';
+import { researchRoutes } from './modules/research/research.routes.js';
 import type { DiscoveryQueue } from './modules/discovery/discovery.service.js';
+import type { ResearchJobData } from '@ai-sales/workflows';
+import type { Queue } from 'bullmq';
 
 export interface BuildAppOptions {
   logger?: boolean;
   /** Cola de Discovery; null (por defecto) hace que crear ejecuciones responda 503. */
   discoveryQueue?: DiscoveryQueue;
+  /** Cola de Research; sin ella las ejecuciones se registran como pendientes (Fase 5). */
+  researchQueue?: Queue<ResearchJobData> | null;
 }
 
 export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyInstance> {
@@ -64,6 +69,10 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   await app.register(discoveryRoutes, {
     prefix: '/api/v1/organizations',
     queue: options.discoveryQueue ?? null,
+  });
+  await app.register(researchRoutes, {
+    prefix: '/api/v1/organizations',
+    queue: options.researchQueue ?? null,
   });
   await app.register(prospectRoutes, { prefix: '/api/v1/organizations' });
   await app.register(approvalRoutes, { prefix: '/api/v1/organizations' });

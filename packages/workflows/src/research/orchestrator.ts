@@ -15,7 +15,7 @@ import {
 import type { AiProvider } from '@ai-sales/ai-core';
 import {
   researchAgentInputSchema,
-  runResearchAgent,
+  runResearchAgentWithMeta,
   type ResearchAgentInput,
   type ResearchExtractionOutput,
 } from '@ai-sales/agents';
@@ -40,11 +40,12 @@ import type { ResearchSourceProvider, ResearchContext } from '@ai-sales/integrat
 export async function extractResearchFindings(
   aiProvider: AiProvider,
   agentInput: ResearchAgentInput,
-): Promise<{ output: ResearchExtractionOutput; tokensInput: number | null; tokensOutput: number | null }> {
+): Promise<{
+  output: ResearchExtractionOutput;
+  meta: { provider: string | null; model: string | null; tokensInput: number | null; tokensOutput: number | null; totalTokens: number | null; usageAvailable: boolean };
+}> {
   const parsedInput = researchAgentInputSchema.parse(agentInput);
-  const output = await runResearchAgent(aiProvider, parsedInput);
-  // La llamada al modelo no expone uso todavía en la interfaz AiProvider.
-  return { output, tokensInput: null, tokensOutput: null };
+  return runResearchAgentWithMeta(aiProvider, parsedInput);
 }
 
 /**
@@ -215,8 +216,8 @@ export async function executeResearch(input: ExecuteResearchInput): Promise<Exec
         // Razonamiento en `agents` (una sola implementación del agente).
         const extraction = await extractResearchFindings(input.aiProvider, agentInput as ResearchAgentInput);
         output = extraction.output as ExtractionResultLike;
-        tokensInput = extraction.tokensInput;
-        tokensOutput = extraction.tokensOutput;
+        tokensInput = extraction.meta.tokensInput;
+        tokensOutput = extraction.meta.tokensOutput;
 
         await db.$transaction((tx) =>
           recordInvocation(tx, {
