@@ -79,6 +79,8 @@ function ProfilesContent({ organizationId }: { organizationId: string }): JSX.El
       setProductPrice('');
       setProductDescription('');
       products.reload();
+      // El contador de productos de la tarjeta del perfil se recalcula.
+      profiles.reload();
     });
   };
 
@@ -90,6 +92,7 @@ function ProfilesContent({ organizationId }: { organizationId: string }): JSX.El
         { method: 'PATCH', body: { active: !product.active } },
       );
       products.reload();
+      profiles.reload();
     });
   };
 

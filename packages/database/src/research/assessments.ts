@@ -216,6 +216,9 @@ export async function listAssessments(
       score: true,
       confidence: true,
       rationale: true,
+      // Se devuelven para explicar la puntuación criterio a criterio.
+      criteria: true,
+      recommendedProducts: true,
       missingInfo: true,
       reviewedBy: true,
       reviewedAt: true,

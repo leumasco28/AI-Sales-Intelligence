@@ -3,9 +3,9 @@ import { useAuth } from '../hooks/useAuth';
 import { useAsyncData } from '../hooks/useAsyncData';
 import { useBusinessContext } from '../hooks/useBusinessContext';
 import { usePolling } from '../hooks/usePolling';
+import { compareAssessments } from '../lib/compareAssessments';
 import { request } from '../services/api';
-import { researchApi, type AssessmentItem, type ResearchFindingItem, type ResearchRunSummary } from '../services/research';
-import { OrgRequired } from '../components/OrgRequired';
+import { researchApi, type AssessmentItem, type ResearchFindingItem, type ResearchRunSummary } from '../services/research';import { OrgRequired } from '../components/OrgRequired';
 import { LoadingState, ErrorState, EmptyState } from '../components/States';
 import { formatDateTime } from '../lib/format';
 import type { Prospect } from '../types';
@@ -242,16 +242,57 @@ function AssessmentsPanel({ organizationId, prospectId, businessId }: { organiza
 
       <ul className="divide-y divide-slate-100">
         {mine.map((assessment) => (
-          <li key={assessment.id} className="space-y-2 py-3">
+          <li key={assessment.id} className="space-y-3 py-3">
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="font-medium text-slate-800">
-                {assessment.score === null ? 'Sin puntuación' : `${assessment.score}/100`}
+              <span className={`font-medium ${assessment.score === null ? 'text-amber-700' : 'text-slate-800'}`}>
+                {assessment.score === null ? 'Sin puntuación (datos insuficientes)' : `${assessment.score}/100`}
               </span>
               <span className="text-xs text-slate-500">
                 {assessment.fitLevel ?? 'UNKNOWN'} · rúbrica v{assessment.rubricVersion} · {assessment.status}
+                {assessment.researchRunId ? ` · investigación ${assessment.researchRunId.slice(0, 8)}` : ' · sin investigación vinculada'}
               </span>
             </div>
+
+            {assessment.score === null && (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                Evaluación incompleta: falta información imprescindible. No se muestra una puntuación que aparente certeza.
+              </p>
+            )}
+
             {assessment.rationale && <p className="text-sm text-slate-600">{assessment.rationale}</p>}
+
+            {assessment.criteria && assessment.criteria.length > 0 && (
+              <details className="rounded-lg border border-slate-200 p-3">
+                <summary className="cursor-pointer text-xs font-medium text-slate-700">
+                  Criterios y evidencias ({assessment.criteria.length})
+                </summary>
+                <ul className="mt-2 space-y-2">
+                  {assessment.criteria.map((criterion) => (
+                    <li key={criterion.key} className="text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-slate-800">{criterion.name}</span>
+                        <span className="text-slate-500">peso {criterion.weight}</span>
+                        <span className={criterion.score === null ? 'text-amber-700' : 'text-slate-700'}>
+                          {criterion.score === null ? 'sin datos' : `${criterion.score}/5`}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-slate-600">{criterion.justification}</p>
+                      {criterion.evidenceIds.length > 0 ? (
+                        <p className="mt-0.5 text-slate-500">Evidencias: {criterion.evidenceIds.join(', ')}</p>
+                      ) : (
+                        <p className="mt-0.5 text-amber-700">Sin evidencia asociada a este criterio</p>
+                      )}
+                      {criterion.uncertainty && <p className="mt-0.5 italic text-slate-500">Incertidumbre: {criterion.uncertainty}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+
+            {assessment.missingInfo && assessment.missingInfo.length > 0 && (
+              <p className="text-xs text-amber-700">Información faltante: {assessment.missingInfo.join(' · ')}</p>
+            )}
+
             {assessment.status === 'COMPLETED' && (
               <div className="flex gap-2">
                 <button type="button" className="btn-secondary" onClick={() => void review(assessment, 'APPROVED')}>
@@ -281,6 +322,11 @@ function ResearchContent({ organizationId }: { organizationId: string }): JSX.El
   const [prospectId, setProspectId] = useState<string | null>(null);
 
   const selectedProspect = prospectId ?? prospects.data?.items[0]?.id ?? null;
+  // Se cargan una vez y las comparten el panel del negocio y la comparación.
+  const allAssessments = useAsyncData(
+    () => (selectedProspect ? researchApi.listAssessments(organizationId, selectedProspect) : Promise.resolve({ items: [] as AssessmentItem[] })),
+    [organizationId, selectedProspect],
+  );
 
   return (
     <div className="space-y-6">
@@ -344,6 +390,106 @@ function ResearchContent({ organizationId }: { organizationId: string }): JSX.El
         </div>
       )}
     </div>
+  );
+}
+
+function ComparisonPanel({ assessments }: { assessments: AssessmentItem[] }): JSX.Element {
+  const [beforeId, setBeforeId] = useState<string>('');
+  const [afterId, setAfterId] = useState<string>('');
+
+  const before = assessments.find((item) => item.id === beforeId) ?? null;
+  const after = assessments.find((item) => item.id === afterId) ?? null;
+  const comparison = before && after ? compareAssessments(before, after) : null;
+
+  const label = (item: AssessmentItem) =>
+    `${item.businessProfile.name} · v${item.rubricVersion} · ${item.score === null ? 'sin puntuación' : `${item.score}/100`} · ${new Date(item.createdAt).toLocaleString('es-CO')}`;
+
+  return (
+    <section className="card space-y-4">
+      <h2 className="text-lg font-semibold text-slate-900">Comparar evaluaciones</h2>
+      <p className="text-xs text-slate-500">
+        Se comparan dos evaluaciones del mismo prospecto. Si cambian la rúbrica o el negocio se advierte antes de
+        interpretar las diferencias.
+      </p>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label htmlFor="compare-before" className="label">Evaluación anterior</label>
+          <select id="compare-before" className="input" value={beforeId} onChange={(event) => setBeforeId(event.target.value)}>
+            <option value="">Seleccione…</option>
+            {assessments.map((item) => <option key={item.id} value={item.id}>{label(item)}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="compare-after" className="label">Evaluación nueva</label>
+          <select id="compare-after" className="input" value={afterId} onChange={(event) => setAfterId(event.target.value)}>
+            <option value="">Seleccione…</option>
+            {assessments.map((item) => <option key={item.id} value={item.id}>{label(item)}</option>)}
+          </select>
+        </div>
+      </div>
+
+      {comparison && (
+        <div className="space-y-3">
+          {comparison.warnings.map((warning) => (
+            <p key={warning} className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">{warning}</p>
+          ))}
+
+          <div className="flex flex-wrap gap-4 text-sm">
+            <span>Puntuación: {comparison.scoreBefore ?? 'desconocida'} → {comparison.scoreAfter ?? 'desconocida'}</span>
+            <span className={comparison.comparable ? 'text-slate-700' : 'text-amber-700'}>
+              Diferencia: {comparison.scoreDelta === null ? 'no calculable' : `${comparison.scoreDelta > 0 ? '+' : ''}${comparison.scoreDelta}`}
+            </span>
+            <span className="text-slate-500">
+              Rúbrica v{comparison.rubricBefore.version} → v{comparison.rubricAfter.version}
+            </span>
+          </div>
+
+          <p className="text-xs text-slate-600">
+            {comparison.summary.added} nuevos · {comparison.summary.modified} modificados · {comparison.summary.corrected} corregidos ·{' '}
+            {comparison.summary.missing} sin datos · {comparison.summary.removed} retirados · {comparison.summary.unchanged} iguales
+          </p>
+
+          <table className="min-w-full text-xs">
+            <thead className="text-left text-slate-500">
+              <tr>
+                <th className="py-1 pr-3">Criterio</th>
+                <th className="py-1 pr-3">Cambio</th>
+                <th className="py-1 pr-3">Antes</th>
+                <th className="py-1 pr-3">Ahora</th>
+                <th className="py-1">Detalle</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {comparison.criteria.map((criterion) => (
+                <tr key={criterion.key}>
+                  <td className="py-1 pr-3 text-slate-800">{criterion.name}</td>
+                  <td className="py-1 pr-3">
+                    <span
+                      className={`rounded-full px-2 py-0.5 ${
+                        {
+                          NEW: 'bg-sky-100 text-sky-800',
+                          MODIFIED: 'bg-violet-100 text-violet-800',
+                          CORRECTED: 'bg-emerald-100 text-emerald-800',
+                          REMOVED: 'bg-rose-100 text-rose-800',
+                          MISSING_DATA: 'bg-amber-100 text-amber-800',
+                          UNCHANGED: 'bg-slate-100 text-slate-600',
+                        }[criterion.change]
+                      }`}
+                    >
+                      {criterion.change}
+                    </span>
+                  </td>
+                  <td className="py-1 pr-3 text-slate-600">{criterion.beforeScore ?? 'sin datos'}</td>
+                  <td className="py-1 pr-3 text-slate-600">{criterion.afterScore ?? 'sin datos'}</td>
+                  <td className="py-1 text-slate-500">{criterion.detail}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
   );
 }
 

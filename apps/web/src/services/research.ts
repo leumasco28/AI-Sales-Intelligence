@@ -33,18 +33,33 @@ export interface ResearchFindingItem {
   reviewer: { id: string; email: string } | null;
 }
 
+export interface AssessmentCriterionView {
+  key: string;
+  name: string;
+  weight: number;
+  score: number | null;
+  weightedScore: number | null;
+  justification: string;
+  evidenceIds: string[];
+  uncertainty: string | null;
+}
+
 export interface AssessmentItem {
   id: string;
   businessProfileId: string;
   businessProfile: { id: string; name: string };
   researchRunId: string | null;
+  rubricId: string;
   rubricVersion: number;
   status: string;
   fitLevel: string | null;
   score: number | null;
   confidence: number | null;
   rationale: string | null;
-  missingInfo: unknown;
+  criteria: AssessmentCriterionView[] | null;
+  recommendedProducts: string[] | null;
+  missingInfo: string[] | null;
+  reviewedAt: string | null;
   createdAt: string;
 }
 
