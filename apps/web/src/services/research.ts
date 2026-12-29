@@ -105,6 +105,15 @@ export const researchApi = {
   listRubrics: (organizationId: string, businessProfileId: string) =>
     request<{ items: RubricRow[] }>(`/organizations/${organizationId}/rubrics?businessProfileId=${encodeURIComponent(businessProfileId)}`),
 
+  createRubric: (
+    organizationId: string,
+    body: {
+      businessProfileId: string;
+      name: string;
+      criteria: Array<{ key: string; name: string; type: string; weight: number; required?: boolean; description?: string | null }>;
+    },
+  ) => request<{ id: string; version: number }>(`/organizations/${organizationId}/rubrics`, { method: 'POST', body }),
+
   createAssessment: (
     organizationId: string,
     prospectId: string,

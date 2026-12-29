@@ -53,6 +53,20 @@ test('evaluación: el total se calcula como media ponderada explicable', () => {
   assert.equal(result.rubricVersion, 1);
 });
 
+test('evaluación: sin ninguna puntuación el resultado es desconocido (null), nunca 0', () => {
+  const result = computeAssessment(
+    rubric(REGIO),
+    proposal([
+      { criterionKey: 'oficinas', score: null, justification: 'Sin datos.', evidenceIds: [] },
+      { criterionKey: 'eventos', score: null, justification: 'Sin datos.', evidenceIds: [] },
+      { criterionKey: 'sector', score: null, justification: 'Sin datos.', evidenceIds: [] },
+    ]),
+  );
+  assert.equal(result.score, null, 'un 0 aparentaría un mal encaje inexistente');
+  assert.equal(result.fitLevel, 'UNKNOWN');
+  assert.equal(result.recommendation, 'REVISAR_HUMANO');
+});
+
 test('evaluación: un criterio imprescindible sin datos deja la puntuación en null', () => {
   const result = computeAssessment(
     rubric(REGIO),

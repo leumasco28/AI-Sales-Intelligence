@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import { useAsyncData } from '../hooks/useAsyncData';
 import { useBusinessContext } from '../hooks/useBusinessContext';
+import { usePolling } from '../hooks/usePolling';
 import { request } from '../services/api';
 import { researchApi, type AssessmentItem, type ResearchFindingItem, type ResearchRunSummary } from '../services/research';
 import { OrgRequired } from '../components/OrgRequired';
@@ -30,14 +31,21 @@ function ResearchPanel({ organizationId, prospectId }: { organizationId: string;
   const [busy, setBusy] = useState(false);
 
   const activeRun = selectedRunId ?? runs.data?.items[0]?.id ?? null;
+  const activeRunData = runs.data?.items.find((item) => item.id === activeRun) ?? null;
+  // Un estado no terminal significa que el worker aún puede cambiar el resultado.
+  const isActive = activeRunData !== null && ['PENDING', 'RUNNING'].includes(activeRunData.status);
+
   const findings = useAsyncData(
     () => (activeRun ? researchApi.listFindings(organizationId, activeRun) : Promise.resolve(null)),
-    [organizationId, activeRun],
+    [organizationId, activeRun, activeRunData?.status],
   );
   const report = useAsyncData(
     () => (activeRun ? researchApi.getReport(organizationId, activeRun).catch(() => null) : Promise.resolve(null)),
-    [organizationId, activeRun],
+    [organizationId, activeRun, activeRunData?.status],
   );
+
+  // Mientras la ejecución está activa se refresca la lista (y con ella el estado real).
+  usePolling(() => runs.reload(), 3000, isActive);
 
   const start = async (): Promise<void> => {
     setBusy(true);

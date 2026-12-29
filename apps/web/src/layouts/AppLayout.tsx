@@ -8,6 +8,7 @@ const NAV_ITEMS = [
   { to: '/campaigns', label: 'Campañas' },
   { to: '/prospects', label: 'Prospectos' },
   { to: '/research', label: 'Investigación y evaluaciones' },
+  { to: '/rubrics', label: 'Rúbricas' },
   { to: '/approvals', label: 'Aprobaciones' },
   { to: '/activities', label: 'Actividades' },
 ];

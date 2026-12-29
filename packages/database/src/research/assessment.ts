@@ -22,7 +22,11 @@ export const rubricCriterionSchema = z.object({
   key: z.string().min(2).max(60),
   name: z.string().min(3).max(150),
   type: RUBRIC_CRITERION_TYPES,
-  weight: z.number().min(0).max(10),
+  /**
+   * Peso relativo del criterio. Las rúbricas comerciales usan pesos que suman 100;
+   * la puntuación se normaliza por el peso total, así que cualquier peso positivo es válido.
+   */
+  weight: z.number().min(0).max(100),
   /** Si es imprescindible y no tiene evidencia, el total no se calcula (null). */
   required: z.boolean().default(false),
   description: z.string().max(500).nullable().default(null),
@@ -108,12 +112,20 @@ export function computeAssessment(
   );
 
   const totalWeight = rubric.criteria.reduce((total, criterion) => total + criterion.weight, 0);
-  const weightedSum = requiredMissing
+  const scoredWeight = criteria.reduce((total, item) => total + (item.weightedScore === null ? 0 : item.weight), 0);
+  const anyScored = criteria.some((item) => item.score !== null);
+
+  // Sin NINGUNA puntuación el resultado es desconocido (null), no 0: un 0 aparentaría
+  // "mal encaje" cuando en realidad no hay información.
+  const weightedSum = requiredMissing || !anyScored
     ? null
     : criteria.reduce((total, item) => total + (item.weightedScore ?? 0), 0);
 
-  // Media ponderada 0-5 → escala 0-100.
-  const score = weightedSum === null || totalWeight === 0 ? null : Math.round((weightedSum / totalWeight / 5) * 10_000) / 100;
+  // Media ponderada 0-5 → escala 0-100, solo sobre el peso realmente puntuado.
+  const score =
+    weightedSum === null || totalWeight === 0 || scoredWeight === 0
+      ? null
+      : Math.round((weightedSum / scoredWeight / 5) * 10_000) / 100;
 
   const fitLevel: AssessmentComputation['fitLevel'] =
     score === null ? 'UNKNOWN' : score >= 70 ? 'HIGH' : score >= 40 ? 'MEDIUM' : 'LOW';
