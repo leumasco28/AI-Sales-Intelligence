@@ -179,9 +179,11 @@ model Organization {
   name      String             @db.VarChar(150)
   slug      String             @unique @db.VarChar(100)
   status    OrganizationStatus @default(ACTIVE)
-  // Cuota propia de Research, independiente de los límites de Discovery.
-  // Valor por defecto documentado: 50 ejecuciones por prospecto.
+  // Cuotas de Research, independientes de los límites de Discovery:
+  // - por prospecto (individual)
+  // - global de la organización
   maxResearchRunsPerProspect Int @default(50) @map("max_research_runs_per_prospect")
+  maxResearchRunsTotal       Int @default(500) @map("max_research_runs_total")
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 

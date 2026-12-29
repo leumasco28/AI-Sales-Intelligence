@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Queue } from 'bullmq';
 import type { Prisma } from '@ai-sales/database';
 import {
-  createPendingResearchRun,
+  reserveResearchRunWithinQuota,
   getCorrectionHistory,
   requestResearchRunCancellation,
   reviewFinding,
@@ -82,30 +82,25 @@ export async function researchRoutes(
       const config = resolveResearchConfig(input, campaignConfig);
       const limits = resolveCampaignLimits(campaignLimits);
 
-      const runCount = await app.prisma.researchRun.count({ where: { prospectId, organizationId } });
-      // Cuota propia de Research: no reutiliza los límites de Discovery.
-      const organization = await app.prisma.organization.findUniqueOrThrow({
-        where: { id: organizationId },
-        select: { maxResearchRunsPerProspect: true },
-      });
-      if (runCount >= organization.maxResearchRunsPerProspect) {
-        throw new ConflictError(
-          `Límite de ejecuciones de investigación por prospecto alcanzado (${organization.maxResearchRunsPerProspect})`,
-          'RESEARCH_RUN_LIMIT_EXCEEDED',
-        );
+      // La cuota (por prospecto y global de la organización) se verifica de forma
+      // atómica dentro del servicio, con bloqueo de la fila de la organización.
+      let reserved;
+      try {
+        reserved = await reserveResearchRunWithinQuota(app.prisma, {
+          organizationId,
+          prospectId,
+          campaignId: input.campaignId ?? null,
+          idempotencyKey: input.idempotencyKey ?? crypto.randomUUID(),
+          providers: input.providers ?? config.providers,
+          config,
+          inputNotes: input.notes ?? null,
+          inputCsv: input.csv ?? null,
+          createdBy: request.user.sub,
+        });
+      } catch (error) {
+        rethrowDomainError(error);
       }
-
-      const { run, replayed } = await createPendingResearchRun(app.prisma, {
-        organizationId,
-        prospectId,
-        campaignId: input.campaignId ?? null,
-        idempotencyKey: input.idempotencyKey ?? crypto.randomUUID(),
-        providers: input.providers ?? config.providers,
-        config,
-        inputNotes: input.notes ?? null,
-        inputCsv: input.csv ?? null,
-        createdBy: request.user.sub,
-      });
+      const { run, replayed } = reserved;
 
       if (replayed) {
         // `queued` refleja si el trabajo existe realmente en la cola, no una suposición.

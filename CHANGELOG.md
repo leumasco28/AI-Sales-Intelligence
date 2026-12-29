@@ -2,6 +2,27 @@
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [No publicado] — Prueba integral Sprint 03
+
+### Corregido
+- La cuota de Research es **individual por prospecto** y hay una **global** independiente
+  (`Organization.maxResearchRunsPerProspect`, 50 por defecto; `maxResearchRunsTotal`, 500), con
+  reserva atómica (`SELECT ... FOR UPDATE`) segura ante solicitudes concurrentes.
+- Las invocaciones recuperadas de caché se registran como `CACHED` en la ejecución que las reutiliza
+  (sin volver a contar tokens) y `sumInvocationUsage` separa llamadas reales de las cacheadas.
+- `ResearchRun.aiCalls` y los tokens se actualizan al cerrar la ejecución; los tokens desconocidos
+  quedan en `null`, nunca en `0`.
+- Un run huérfano en `RUNNING` (worker muerto) puede reanudarse desde el reintento de BullMQ.
+- El worker no falla si la organización no tiene perfil de negocio.
+
+### Añadido
+- Prueba de terminación abrupta del worker (SIGKILL del proceso hijo) y recuperación del trabajo
+  stalled sin duplicados.
+- Pruebas de cuotas: individual, global, concurrencia (10 solicitudes simultáneas con tope 3) e
+  idempotencia.
+- Script de prueba funcional E2E (`apps/api/scripts/e2e-research.ts`): 40 comprobaciones con API,
+  worker, BullMQ, PostgreSQL y Redis reales, usando una organización y un prospecto ficticio `[TEST]`.
+
 ## [No publicado] — Sprint 03 (Fase 5 completada)
 
 ### Añadido

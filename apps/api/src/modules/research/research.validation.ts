@@ -121,6 +121,7 @@ export function describeDomainError(error: unknown): DomainErrorDescription | nu
     case 'EVIDENCE_REQUIRED':
     case 'INVALID_EVIDENCE':
     case 'VERIFICATION_REQUIRED':
+    case 'QUOTA_EXCEEDED':
       return { status: 409, code, message };
     case 'RUN_NOT_TERMINABLE':
       return { status: 409, code, message };

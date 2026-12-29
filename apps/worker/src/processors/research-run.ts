@@ -93,18 +93,20 @@ export async function processResearchRun(job: Job<ResearchJobData>): Promise<voi
   const config = researchConfigSchema.parse(run.config ?? {});
   // Perfil del negocio: el de la campaña si existe; si no, el primero de la organización.
   // (Se valida que la campaña pertenezca a la organización justo arriba.)
-  const profile = await prisma.businessProfile.findFirstOrThrow({
-    where: {
-      organizationId,
-      ...(run.campaignId ? { campaigns: { some: { id: run.campaignId } } } : {}),
-    },
-    select: { name: true, description: true, valueProposition: true },
-  }).catch(() =>
-    prisma.businessProfile.findFirstOrThrow({
+  // Si la organización no tiene perfiles, se continúa con un perfil neutro: la falta de
+  // perfil no debe tumbar una investigación ni dejar el run en un estado inconsistente.
+  const profile =
+    (await prisma.businessProfile.findFirst({
+      where: {
+        organizationId,
+        ...(run.campaignId ? { campaigns: { some: { id: run.campaignId } } } : {}),
+      },
+      select: { name: true, description: true, valueProposition: true },
+    })) ??
+    (await prisma.businessProfile.findFirst({
       where: { organizationId },
       select: { name: true, description: true, valueProposition: true },
-    }),
-  );
+    })) ?? { name: 'Perfil no configurado', description: null, valueProposition: null };
 
   const registry = createDefaultResearchRegistry({
     organizationId,

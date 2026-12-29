@@ -3,6 +3,7 @@ import {
   persistExtraction,
   upsertResearchReport,
   recordInvocation,
+  sumInvocationUsage,
   findCachedInvocation,
   closeResearchRun,
   markResearchRunRunning,
@@ -205,7 +206,7 @@ export async function executeResearch(input: ExecuteResearchInput): Promise<Exec
     const inputHash = buildAiInputHash({ agent: 'RESEARCH', agentInput, provider: input.aiProvider.id, model: input.aiProvider.model });
 
     try {
-      const cached = await db.$transaction((tx) => findCachedInvocation(tx, organizationId, inputHash));
+      const cached = await db.$transaction((tx) => findCachedInvocation(tx, organizationId, inputHash, researchRunId));
       let output: ExtractionResultLike;
       let tokensInput: number | null = null;
       let tokensOutput: number | null = null;
@@ -277,6 +278,13 @@ export async function executeResearch(input: ExecuteResearchInput): Promise<Exec
       uncertainties: extractionError ? [extractionError] : [],
       missingInfo: missing,
       confidence: null,
+    });
+
+    // Consumo real: solo llamadas al modelo (las recuperadas de caché no cuentan tokens).
+    const usage = await sumInvocationUsage(tx, researchRunId);
+    await tx.researchRun.update({
+      where: { id: researchRunId },
+      data: { aiCalls: usage.calls, tokensInput: usage.tokensInput, tokensOutput: usage.tokensOutput },
     });
 
     await closeResearchRun(tx, {

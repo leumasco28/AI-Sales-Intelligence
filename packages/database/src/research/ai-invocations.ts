@@ -21,17 +21,63 @@ export interface RecordInvocationInput {
   errorMessage: string | null;
 }
 
+export interface InvocationUsage {
+  outputJson: unknown;
+  tokensInput: number | null;
+  tokensOutput: number | null;
+  /** true si la respuesta se recuperó de la caché (no es una llamada real al modelo). */
+  cached: boolean;
+}
+
+/**
+ * Busca una invocación previa de la MISMA organización con el mismo hash de entrada.
+ * Devuelve `cached: true` para que el llamador sepa que no hubo llamada real al modelo
+ * y no vuelva a contabilizar tokens.
+ */
 export async function findCachedInvocation(
   tx: ResearchTx,
   organizationId: string,
   inputHash: string,
-): Promise<{ outputJson: unknown; tokensInput: number | null; tokensOutput: number | null } | null> {
+  researchRunId: string | null = null,
+): Promise<InvocationUsage | null> {
   const cached = await tx.aiInvocation.findUnique({
     where: { organizationId_inputHash: { organizationId, inputHash } },
     select: { outputJson: true, tokensInput: true, tokensOutput: true, status: true },
   });
   if (!cached || cached.status === 'FAILED' || cached.outputJson === null) return null;
-  return { outputJson: cached.outputJson, tokensInput: cached.tokensInput, tokensOutput: cached.tokensOutput };
+
+  // Si la invocación original pertenece a otra ejecución, se registra el reuso en esta
+  // ejecución sin volver a contar tokens.
+  if (researchRunId) {
+    const already = await tx.aiInvocation.findFirst({
+      where: { organizationId, researchRunId, inputHash },
+      select: { id: true },
+    });
+    if (!already) {
+      await tx.aiInvocation.create({
+        data: {
+          organizationId,
+          researchRunId,
+          provider: 'cache',
+          model: 'cache',
+          purpose: 'RESEARCH_EXTRACTION',
+          inputHash,
+          outputJson: cached.outputJson as object,
+          status: 'CACHED',
+          tokensInput: null,
+          tokensOutput: null,
+          durationMs: 0,
+        },
+      });
+    }
+  }
+
+  return {
+    outputJson: cached.outputJson,
+    tokensInput: cached.tokensInput,
+    tokensOutput: cached.tokensOutput,
+    cached: true,
+  };
 }
 
 /**
@@ -81,14 +127,24 @@ export async function recordInvocation(
 export async function sumInvocationUsage(
   tx: ResearchTx,
   researchRunId: string,
-): Promise<{ calls: number; tokensInput: number; tokensOutput: number }> {
+): Promise<{ calls: number; cachedCalls: number; tokensInput: number | null; tokensOutput: number | null }> {
+  // Solo las llamadas REALES cuentan tokens; las recuperadas de caché se informan aparte.
   const rows = await tx.aiInvocation.findMany({
     where: { researchRunId, status: { in: ['SUCCEEDED', 'CACHED'] } },
-    select: { tokensInput: true, tokensOutput: true },
+    select: { tokensInput: true, tokensOutput: true, status: true },
   });
+  const real = rows.filter((row) => row.status === 'SUCCEEDED');
+
+  // Si ningún proveedor reportó tokens, el valor es DESCONOCIDO (null), no cero.
+  const sumOrNull = (values: Array<number | null>): number | null => {
+    const known = values.filter((value): value is number => value !== null);
+    return known.length === 0 ? null : known.reduce((total, value) => total + value, 0);
+  };
+
   return {
-    calls: rows.length,
-    tokensInput: rows.reduce((total, row) => total + (row.tokensInput ?? 0), 0),
-    tokensOutput: rows.reduce((total, row) => total + (row.tokensOutput ?? 0), 0),
+    calls: real.length,
+    cachedCalls: rows.filter((row) => row.status === 'CACHED').length,
+    tokensInput: sumOrNull(real.map((row) => row.tokensInput)),
+    tokensOutput: sumOrNull(real.map((row) => row.tokensOutput)),
   };
 }
