@@ -14,6 +14,7 @@
     "test": "tsx --test test",
     "benchmark:mock": "tsx benchmark/cli.ts mock",
     "benchmark:ollama": "tsx benchmark/cli.ts ollama",
+    "catalog:check": "tsx benchmark/check-catalog.ts",
     "benchmark:openrouter": "tsx benchmark/cli.ts openrouter",
     "benchmark:freellmapi": "tsx benchmark/cli.ts freellmapi",
     "benchmark:hosted": "tsx benchmark/cli.ts hosted"
