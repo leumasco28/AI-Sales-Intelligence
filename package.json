@@ -1,6 +1,6 @@
 {
   "name": "ai-sales-intelligence",
-  "version": "0.1.0",
+  "version": "1.0.0-rc.1",
   "private": true,
   "description": "Plataforma multi-tenant de inteligencia comercial: perfiles de negocio, campañas de prospección, investigación asistida por IA y aprobaciones humanas.",
   "license": "MIT",

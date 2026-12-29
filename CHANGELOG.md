@@ -1,3 +1,22 @@
+## [1.0.0-rc.1] — 2026-12-29 (Production Candidate)
+
+### Añadido
+- Vistas de criterios con evidencias, incertidumbre y advertencias de datos faltantes por evaluación.
+- Comparación de evaluaciones (rúbrica, negocio e investigación con advertencias; cambios por criterio).
+- Endpoint `/ready` que verifica PostgreSQL y Redis; límites de cuerpo y parámetros en la API.
+- Validación del entorno al arrancar el worker y cierre ordenado con tiempo límite.
+- Pruebas de resiliencia del contrato de IA y flujo integral de usuario de los dos negocios.
+- Documentación de despliegue, copias de seguridad, restauración y rollback (`docs/operations/deployment.md`).
+- Notas de la versión `1.0.0-rc.1`.
+
+### Cambiado
+- `@fastify/jwt` 10 y `@fastify/cors` 11 (corrección de avisos de `fast-jwt`).
+- Contador de productos del perfil actualizado tras crear o activar/desactivar un producto.
+- Peso máximo de criterio de rúbrica 100 y puntuación `null` (no 0) cuando no hay ningún criterio puntuado.
+
+### Verificado
+- Migraciones reproducibles desde cero (6 migraciones, 26 tablas, índices únicos parciales presentes).
+- Copia de seguridad `pg_dump` funcional.
 ## [No publicado] — Sprint 04: fetcher seguro, perfil empresarial y evaluaciones
 
 ### Añadido

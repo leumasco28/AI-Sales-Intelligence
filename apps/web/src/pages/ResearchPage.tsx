@@ -163,8 +163,10 @@ function ResearchPanel({ organizationId, prospectId }: { organizationId: string;
   );
 }
 
-function AssessmentsPanel({ organizationId, prospectId, businessId }: { organizationId: string; prospectId: string; businessId: string }): JSX.Element {
-  const assessments = useAsyncData(() => researchApi.listAssessments(organizationId, prospectId), [organizationId, prospectId]);
+function AssessmentsPanel(
+  { organizationId, prospectId, businessId, assessments }:
+  { organizationId: string; prospectId: string; businessId: string; assessments: { data: { items: AssessmentItem[] } | null; loading: boolean; error: string | null; reload: () => void } },
+): JSX.Element {
   const rubrics = useAsyncData(() => researchApi.listRubrics(organizationId, businessId), [organizationId, businessId]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -382,7 +384,10 @@ function ResearchContent({ organizationId }: { organizationId: string }): JSX.El
           <ResearchPanel organizationId={organizationId} prospectId={selectedProspect} />
           <div className="space-y-6">
             {activeBusinessId ? (
-              <AssessmentsPanel organizationId={organizationId} prospectId={selectedProspect} businessId={activeBusinessId} />
+              <>
+                <AssessmentsPanel organizationId={organizationId} prospectId={selectedProspect} businessId={activeBusinessId} assessments={allAssessments} />
+                <ComparisonPanel assessments={allAssessments.data?.items ?? []} />
+              </>
             ) : (
               <EmptyState title="Sin negocio seleccionado" description="Cree o elija un perfil de negocio." />
             )}
