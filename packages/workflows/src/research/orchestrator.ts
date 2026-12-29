@@ -12,9 +12,40 @@ import {
   type ExtractionResultLike,
   type ResearchSourceLike,
 } from '@ai-sales/database';
-import { parseAiJson, type AiProvider } from '@ai-sales/ai-core';
-import { researchExtractionOutputSchema, assertAiExtractionAllowed } from '@ai-sales/agents';
+import type { AiProvider } from '@ai-sales/ai-core';
+import {
+  researchAgentInputSchema,
+  runResearchAgent,
+  type ResearchAgentInput,
+  type ResearchExtractionOutput,
+} from '@ai-sales/agents';
 import type { ResearchSourceProvider, ResearchContext } from '@ai-sales/integrations';
+
+/**
+ * Orquestación de una ejecución de investigación.
+ *
+ * Separación de responsabilidades (Fase 3):
+ * - `agents`: razona y estructura la extracción (`extractResearchFindings`).
+ * - `shared`: contratos Zod.
+ * - `workflows` (este archivo): orquesta el proceso y decide qué persistir.
+ * - `database`: persistencia, auditoría e historial.
+ *
+ * `agents` no importa `database` ni `workflows`: la dependencia va en un solo sentido.
+ */
+
+/**
+ * Ejecuta el agente de investigación de `agents` (única implementación del razonamiento).
+ * El contrato de entrada y salida es el canónico y ya está validado con Zod dentro del agente.
+ */
+export async function extractResearchFindings(
+  aiProvider: AiProvider,
+  agentInput: ResearchAgentInput,
+): Promise<{ output: ResearchExtractionOutput; tokensInput: number | null; tokensOutput: number | null }> {
+  const parsedInput = researchAgentInputSchema.parse(agentInput);
+  const output = await runResearchAgent(aiProvider, parsedInput);
+  // La llamada al modelo no expone uso todavía en la interfaz AiProvider.
+  return { output, tokensInput: null, tokensOutput: null };
+}
 
 /**
  * Orquestación de una ejecución de investigación (lógica de dominio pura respecto de HTTP/cola).
@@ -175,31 +206,17 @@ export async function executeResearch(input: ExecuteResearchInput): Promise<Exec
     try {
       const cached = await db.$transaction((tx) => findCachedInvocation(tx, organizationId, inputHash));
       let output: ExtractionResultLike;
+      let tokensInput: number | null = null;
+      let tokensOutput: number | null = null;
 
       if (cached) {
         output = cached.outputJson as ExtractionResultLike;
       } else {
-        const modelStart = Date.now();
-        const response = await input.aiProvider.complete({
-          responseFormat: 'json',
-          temperature: 0.2,
-          messages: [
-            { role: 'system', content: 'Responde en español con JSON válido.' },
-            {
-              role: 'user',
-              content: [
-                'Investiga la empresa usando ÚNICAMENTE las fuentes suministradas.',
-                'Devuelve JSON con: summary, fitAssessment{level, rationale},',
-                'findings[{category, claim, kind, confidence, sourceIndex, evidenceQuote}], missing[].',
-                'kind permitido: SOURCE_REPORTED, AI_INTERPRETATION o MISSING.',
-                JSON.stringify(agentInput),
-              ].join('\n'),
-            },
-          ],
-        });
-
-        output = parseAiJson(researchExtractionOutputSchema, response.text) as ExtractionResultLike;
-        assertAiExtractionAllowed(output as never, sources.length);
+        // Razonamiento en `agents` (una sola implementación del agente).
+        const extraction = await extractResearchFindings(input.aiProvider, agentInput as ResearchAgentInput);
+        output = extraction.output as ExtractionResultLike;
+        tokensInput = extraction.tokensInput;
+        tokensOutput = extraction.tokensOutput;
 
         await db.$transaction((tx) =>
           recordInvocation(tx, {
@@ -211,9 +228,9 @@ export async function executeResearch(input: ExecuteResearchInput): Promise<Exec
             inputHash,
             outputJson: output,
             status: 'SUCCEEDED',
-            tokensInput: response.usage.inputTokens,
-            tokensOutput: response.usage.outputTokens,
-            durationMs: Date.now() - modelStart,
+            tokensInput,
+            tokensOutput,
+            durationMs: null,
             errorMessage: null,
           }),
         );

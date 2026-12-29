@@ -41,10 +41,11 @@ export interface ResearchSourceLike {
 export interface ExtractionFindingLike {
   category: string;
   claim: string;
-  kind: 'SOURCE_REPORTED' | 'AI_INTERPRETATION' | 'MISSING';
+  kind: 'SOURCE_REPORTED' | 'AI_INTERPRETATION' | 'MISSING' | 'HYPOTHESIS';
   confidence: number;
   sourceIndex: number | null;
   evidenceQuote: string | null;
+  rationale?: string | null;
 }
 
 export interface ExtractionResultLike {

@@ -59,7 +59,12 @@ export const researchAgentInputSchema = z.object({
 
 export type ResearchAgentInput = z.infer<typeof researchAgentInputSchema>;
 
-/** Salida de extracción: la IA NUNCA puede emitir VERIFIED_FACT ni HYPOTHESIS. */
+/**
+ * Salida de extracción del agente de investigación.
+ * La IA puede proponer SOURCE_REPORTED, AI_INTERPRETATION, MISSING y HYPOTHESIS
+ * (identificada como tal, con justificación). Nunca VERIFIED_FACT: ese tipo solo
+ * lo asigna un procedimiento humano de verificación.
+ */
 export const researchExtractionOutputSchema = z.object({
   summary: z.string().max(5000),
   fitAssessment: z.object({
@@ -71,10 +76,12 @@ export const researchExtractionOutputSchema = z.object({
       z.object({
         category: z.enum(['ACTIVITY', 'SECTOR', 'SIZE', 'LOCATION', 'PRODUCTS', 'NEEDS', 'BUYING_SIGNALS']),
         claim: z.string().min(3).max(500),
-        kind: z.enum(['SOURCE_REPORTED', 'AI_INTERPRETATION', 'MISSING']),
+        kind: z.enum(['SOURCE_REPORTED', 'AI_INTERPRETATION', 'MISSING', 'HYPOTHESIS']),
         confidence: z.number().min(0).max(1),
         sourceIndex: z.number().int().min(0).nullable(),
         evidenceQuote: z.string().max(500).nullable(),
+        /** Obligatoria en HYPOTHESIS: por qué se propone aunque no haya evidencia. */
+        rationale: z.string().max(500).nullable().default(null),
       }),
     )
     .max(100),
@@ -83,16 +90,25 @@ export const researchExtractionOutputSchema = z.object({
 
 export type ResearchExtractionOutput = z.infer<typeof researchExtractionOutputSchema>;
 
+/** Tipos que la IA puede emitir; VERIFIED_FACT queda excluido por diseño. */
+export const AI_ALLOWED_FINDING_KINDS = ['SOURCE_REPORTED', 'AI_INTERPRETATION', 'MISSING', 'HYPOTHESIS'] as const;
+
 /**
  * Valida la salida de la IA contra el contrato y contra las reglas de origen:
- * la IA no puede atribuirse tipos reservados al humano ni referenciar fuentes inexistentes.
+ * - no puede atribuirse VERIFIED_FACT;
+ * - SOURCE_REPORTED exige una fuente referenciada;
+ * - HYPOTHESIS exige justificación y nunca se presenta como hecho confirmado;
+ * - sourceIndex debe existir entre las fuentes enviadas.
  */
 export function assertAiExtractionAllowed(
   output: ResearchExtractionOutput,
   sourceCount: number,
 ): void {
   for (const finding of output.findings) {
-    if (finding.kind !== 'SOURCE_REPORTED' && finding.kind !== 'AI_INTERPRETATION' && finding.kind !== 'MISSING') {
+    if (finding.kind === 'VERIFIED_FACT' as never) {
+      throw new Error('La IA no puede emitir VERIFIED_FACT: requiere verificación humana');
+    }
+    if (!(AI_ALLOWED_FINDING_KINDS as readonly string[]).includes(finding.kind)) {
       throw new Error(`La IA no puede emitir hallazgos de tipo ${String(finding.kind)}`);
     }
     if (finding.sourceIndex !== null && finding.sourceIndex >= sourceCount) {
@@ -100,6 +116,9 @@ export function assertAiExtractionAllowed(
     }
     if (finding.kind === 'SOURCE_REPORTED' && finding.sourceIndex === null) {
       throw new Error('SOURCE_REPORTED requiere una fuente referenciada');
+    }
+    if (finding.kind === 'HYPOTHESIS' && (!finding.rationale || finding.rationale.trim().length < 10)) {
+      throw new Error('HYPOTHESIS requiere una justificación (rationale) de al menos 10 caracteres');
     }
   }
 }

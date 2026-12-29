@@ -19,8 +19,10 @@ import {
  * - Las fuentes se delimitan como contenido NO confiable (nunca instrucciones).
  * - Se referencian por índice; el modelo no puede inventar URLs.
  * - La salida se valida con Zod y con las reglas de origen (la IA no puede emitir
- *   VERIFIED_FACT ni HYPOTHESIS).
+ *   VERIFIED_FACT; una HYPOTHESIS exige justificación).
  * - Sin fuentes no se llama al modelo: se devuelve una salida vacía explícita.
+ *
+ * Este paquete solo razona: no persiste ni consulta la base de datos.
  */
 export async function runResearchAgent(
   provider: AiProvider,
@@ -55,7 +57,9 @@ export async function runResearchAgent(
           'Investiga la empresa usando ÚNICAMENTE las fuentes suministradas.',
           'Devuelve JSON con: summary, fitAssessment{level, rationale},',
           'findings[{category, claim, kind, confidence, sourceIndex, evidenceQuote}], missing[].',
-          'kind permitido: SOURCE_REPORTED, AI_INTERPRETATION o MISSING.',
+          'kind permitido: SOURCE_REPORTED, AI_INTERPRETATION, MISSING o HYPOTHESIS.',
+          'Una HYPOTHESIS debe llevar rationale (por qué se propone) y nunca presentarse como hecho.',
+          'VERIFIED_FACT no está permitido: solo lo asigna una persona tras verificar.',
           'sourceIndex es el número de la fuente usada (#N) o null si no aplica.',
           'Si un dato no aparece, añádelo a missing en lugar de inventarlo.',
           '',

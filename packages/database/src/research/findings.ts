@@ -18,7 +18,7 @@ import type {
  *   el contrato ya lo limite: defensa en profundidad).
  */
 
-const AI_ALLOWED_KINDS = new Set(['SOURCE_REPORTED', 'AI_INTERPRETATION', 'MISSING']);
+const AI_ALLOWED_KINDS = new Set(['SOURCE_REPORTED', 'AI_INTERPRETATION', 'MISSING', 'HYPOTHESIS']);
 
 /** Clave determinista de un hallazgo dentro de una ejecución. */
 export function buildFindingKey(input: {

@@ -231,10 +231,10 @@ integrationTest('hallazgos: idempotencia, evidencia múltiple y corroboración',
   }
 });
 
-integrationTest('la IA no puede persistir hechos verificados ni hipótesis', async () => {
+integrationTest('la IA no puede persistir hechos verificados (aunque sí hipótesis)', async () => {
   const f = await fixture();
   try {
-    for (const kind of ['VERIFIED_FACT', 'HYPOTHESIS'] as const) {
+    for (const kind of ['VERIFIED_FACT'] as const) {
       await assert.rejects(
         () =>
           prisma.$transaction((tx) =>
@@ -366,6 +366,7 @@ integrationTest('solo MANAGER puede marcar VERIFIED_FACT', async () => {
         decision: 'CORRECTED',
         corrections: { kind: 'VERIFIED_FACT' },
         canVerify: true,
+        verificationMethod: 'Consulta a la cámara de comercio con el NIT publicado',
       }),
     );
     assert.equal(ok.verificationStatus, 'HUMAN_VERIFIED');
@@ -560,6 +561,172 @@ integrationTest('runs: idempotencia, estado terminal único, cancelación y esta
     const stats = await prisma.$transaction((tx) => computeResearchRunStats(tx, f.organization.id, created.run.id));
     assert.equal(stats.findings, 0);
     assert.equal(stats.pendingReview, 0);
+  } finally {
+    await prisma.organization.delete({ where: { id: f.organization.id } });
+    await prisma.organization.delete({ where: { id: f.otherOrganization.id } });
+    await prisma.user.delete({ where: { id: f.user.id } });
+  }
+});
+
+integrationTest('reglas de aceptación: evidencia obligatoria, descarte libre y verificación documentada', async () => {
+  const f = await fixture();
+  try {
+    const run = f.run.id;
+    const make = (key: string) =>
+      prisma.researchFinding.create({
+        data: {
+          organizationId: f.organization.id,
+          researchRunId: run,
+          prospectId: f.prospect.id,
+          findingKey: key,
+          category: 'ACTIVITY',
+          claim: `Afirmación ${key}`,
+          kind: 'SOURCE_REPORTED',
+          confidence: 0.5,
+          extractionMethod: 'AI_EXTRACTION',
+        },
+      });
+
+    // 1. Sin evidencia no se puede ACEPTAR.
+    const sinEvidencia = await make('sin-evidencia');
+    await assert.rejects(
+      () =>
+        prisma.$transaction((tx) =>
+          reviewFinding(tx, {
+            organizationId: f.organization.id,
+            findingId: sinEvidencia.id,
+            userId: f.user.id,
+            decision: 'ACCEPTED',
+          }),
+        ),
+      /EVIDENCE_REQUIRED/,
+    );
+    // ...pero sí DESCARTAR.
+    const descartado = await prisma.$transaction((tx) =>
+      reviewFinding(tx, {
+        organizationId: f.organization.id,
+        findingId: sinEvidencia.id,
+        userId: f.user.id,
+        decision: 'REJECTED',
+      }),
+    );
+    assert.equal(descartado.verificationStatus, 'REJECTED');
+
+    // 2. Con cita de evidencia principal sí se acepta.
+    const conCita = await prisma.researchFinding.create({
+      data: {
+        organizationId: f.organization.id,
+        researchRunId: run,
+        prospectId: f.prospect.id,
+        findingKey: 'con-cita',
+        category: 'ACTIVITY',
+        claim: 'Afirmación con cita',
+        kind: 'SOURCE_REPORTED',
+        confidence: 0.6,
+        extractionMethod: 'AI_EXTRACTION',
+        evidenceQuote: 'Cita textual de la fuente',
+      },
+    });
+    const aceptado = await prisma.$transaction((tx) =>
+      reviewFinding(tx, {
+        organizationId: f.organization.id,
+        findingId: conCita.id,
+        userId: f.user.id,
+        decision: 'ACCEPTED',
+      }),
+    );
+    assert.equal(aceptado.verificationStatus, 'HUMAN_VERIFIED');
+
+    // 3. VERIFIED_FACT exige procedimiento de verificación documentado.
+    const paraVerificar = await make('para-verificar');
+    await assert.rejects(
+      () =>
+        prisma.$transaction((tx) =>
+          reviewFinding(tx, {
+            organizationId: f.organization.id,
+            findingId: paraVerificar.id,
+            userId: f.user.id,
+            decision: 'CORRECTED',
+            corrections: { kind: 'VERIFIED_FACT' },
+            canVerify: true,
+          }),
+        ),
+      /VERIFICATION_REQUIRED/,
+    );
+    const verificado = await prisma.$transaction((tx) =>
+      reviewFinding(tx, {
+        organizationId: f.organization.id,
+        findingId: paraVerificar.id,
+        userId: f.user.id,
+        decision: 'CORRECTED',
+        corrections: { kind: 'VERIFIED_FACT' },
+        canVerify: true,
+        verificationMethod: 'Llamada telefónica al contacto publicado en la web oficial',
+      }),
+    );
+    assert.equal(verificado.verificationStatus, 'HUMAN_VERIFIED');
+
+    const stored = await prisma.researchFinding.findUniqueOrThrow({ where: { id: verificado.findingId } });
+    const meta = stored.metadata as { verification?: { method: string; verifiedBy: string } } | null;
+    assert.match(meta?.verification?.method ?? '', /telefónica/);
+    assert.equal(meta?.verification?.verifiedBy, f.user.id, 'queda registrado quién verificó');
+  } finally {
+    await prisma.organization.delete({ where: { id: f.organization.id } });
+    await prisma.organization.delete({ where: { id: f.otherOrganization.id } });
+    await prisma.user.delete({ where: { id: f.user.id } });
+  }
+});
+
+integrationTest('la IA puede persistir HYPOTHESIS pero nunca VERIFIED_FACT', async () => {
+  const f = await fixture();
+  try {
+    const output = {
+      summary: 's',
+      fitAssessment: { level: 'UNKNOWN' as const, rationale: 'r' },
+      findings: [
+        {
+          category: 'NEEDS',
+          claim: 'Podría necesitar café para sus salas',
+          kind: 'HYPOTHESIS' as const,
+          confidence: 0.3,
+          sourceIndex: null,
+          evidenceQuote: null,
+        },
+      ],
+      missing: [],
+    };
+    const result = await prisma.$transaction((tx) =>
+      persistExtraction(tx, {
+        organizationId: f.organization.id,
+        researchRunId: f.run.id,
+        prospectId: f.prospect.id,
+        sourceIdByIndex: new Map(),
+        output,
+      }),
+    );
+    assert.equal(result.created, 1);
+
+    const hypothesis = await prisma.researchFinding.findFirstOrThrow({ where: { researchRunId: f.run.id } });
+    assert.equal(hypothesis.kind, 'HYPOTHESIS');
+    // Una hipótesis no participa de la verificación automática.
+    assert.equal(hypothesis.verificationStatus, 'UNVERIFIED');
+
+    await assert.rejects(
+      () =>
+        prisma.$transaction((tx) =>
+          persistExtraction(tx, {
+            organizationId: f.organization.id,
+            researchRunId: f.run.id,
+            prospectId: f.prospect.id,
+            sourceIdByIndex: new Map(),
+            output: {
+              ...output,
+              findings: [{ ...output.findings[0], kind: 'VERIFIED_FACT' }],
+            } as never,
+          }),
+        ),
+      /no puede persistir/,
+    );
   } finally {
     await prisma.organization.delete({ where: { id: f.organization.id } });
     await prisma.organization.delete({ where: { id: f.otherOrganization.id } });

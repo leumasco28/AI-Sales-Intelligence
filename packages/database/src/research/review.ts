@@ -26,6 +26,11 @@ export interface ReviewDecisionInput {
   correctionReason?: string;
   /** El rol permite elevar a VERIFIED_FACT (MANAGER o superior). */
   canVerify?: boolean;
+  /**
+   * Procedimiento de verificación documentado (obligatorio al marcar VERIFIED_FACT).
+   * Se guarda junto con quién verificó (`userId`) para la trazabilidad.
+   */
+  verificationMethod?: string;
 }
 
 export interface ReviewDecisionResult {
@@ -35,6 +40,45 @@ export interface ReviewDecisionResult {
   supersededFindingId: string | null;
   correctionId: string | null;
   changes: CorrectionChanges[];
+}
+
+/**
+ * Evidencia válida para aceptar:
+ * - al menos una evidencia registrada para el hallazgo (cita o enlace a fuente);
+ * - la fuente, si existe, pertenece a la MISMA organización y al mismo prospecto;
+ * - el hallazgo pertenece a la organización indicada.
+ */
+async function assertHasValidEvidence(
+  tx: ResearchTx,
+  organizationId: string,
+  findingId: string,
+): Promise<void> {
+  const evidence = await tx.researchFindingEvidence.findMany({
+    where: { findingId },
+    select: { id: true, source: { select: { id: true, organizationId: true } } },
+  });
+
+  const valid = evidence.filter(
+    (item) => item.source === null || item.source.organizationId === organizationId,
+  );
+
+  // También cuenta la evidencia principal del propio hallazgo.
+  const finding = await tx.researchFinding.findFirst({
+    where: { id: findingId, organizationId },
+    select: { source: { select: { organizationId: true } }, evidenceQuote: true },
+  });
+
+  const hasPrimary =
+    Boolean(finding) &&
+    (finding?.source === null || finding?.source === undefined || finding.source.organizationId === organizationId) &&
+    Boolean(finding?.evidenceQuote ?? evidence.length > 0);
+
+  if (valid.length === 0 && !hasPrimary) {
+    throw new Error('EVIDENCE_REQUIRED: para aceptar un hallazgo se requiere al menos una evidencia válida');
+  }
+  if (evidence.length > 0 && valid.length !== evidence.length) {
+    throw new Error('INVALID_EVIDENCE: hay evidencias de otra organización asociadas al hallazgo');
+  }
 }
 
 export async function reviewFinding(
@@ -50,6 +94,12 @@ export async function reviewFinding(
   }
 
   if (input.decision === 'ACCEPTED' || input.decision === 'REJECTED') {
+    // Aceptar exige evidencia válida (misma organización, asociada al hallazgo).
+    // Descartar no requiere evidencia.
+    if (input.decision === 'ACCEPTED') {
+      await assertHasValidEvidence(tx, input.organizationId, finding.id);
+    }
+
     const verificationStatus = input.decision === 'ACCEPTED' ? 'HUMAN_VERIFIED' : 'REJECTED';
     assertFindingInvariants({
       kind: finding.kind,
@@ -91,6 +141,10 @@ export async function reviewFinding(
   const nextKind = (corrections.kind ?? finding.kind) as FindingKind;
   if (nextKind === 'VERIFIED_FACT' && !input.canVerify) {
     throw new Error('FORBIDDEN: se requiere rol MANAGER para marcar un hecho como verificado');
+  }
+  // VERIFIED_FACT exige un procedimiento documentado: no basta con afirmarlo.
+  if (nextKind === 'VERIFIED_FACT' && (!input.verificationMethod || input.verificationMethod.trim().length < 10)) {
+    throw new Error('VERIFICATION_REQUIRED: VERIFIED_FACT exige un procedimiento de verificación documentado');
   }
 
   const changes: CorrectionChanges[] = [];
@@ -137,7 +191,13 @@ export async function reviewFinding(
       reviewedBy: replacementReviewStatus === 'ACCEPTED' ? input.userId : null,
       reviewedAt: replacementReviewStatus === 'ACCEPTED' ? new Date() : null,
       supersedesId: finding.id,
-      metadata: { correctedFrom: finding.id, reason: input.correctionReason ?? null },
+      metadata: {
+        correctedFrom: finding.id,
+        reason: input.correctionReason ?? null,
+        verification: nextKind === 'VERIFIED_FACT'
+          ? { method: input.verificationMethod ?? null, verifiedBy: input.userId, verifiedAt: new Date().toISOString() }
+          : null,
+      },
     },
     select: { id: true },
   });

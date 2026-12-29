@@ -2,6 +2,23 @@
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).
 
+## [No publicado] — Sprint 03 (Fase 3 completada)
+
+### Añadido
+- La IA puede proponer hallazgos `HYPOTHESIS` con justificación obligatoria (`rationale`); nunca
+  se presentan como hechos ni pasan solos a `VERIFIED_FACT`.
+- `extractResearchFindings` en `@ai-sales/workflows`: el orquestador consume la única implementación
+  del agente (`runResearchAgent` de `@ai-sales/agents`).
+
+### Cambiado
+- Reglas de aceptación y verificación: aceptar exige evidencia válida de la misma organización;
+  descartar no la exige; `VERIFIED_FACT` requiere procedimiento documentado y registra quién y cómo
+  verificó.
+- `assertFindingInvariants` distingue el origen (`producer`: IA o humano) sin perder la garantía de
+  que la IA nunca marca `HUMAN_VERIFIED`.
+- Pruebas de regresión: hipótesis con justificación, intento de la IA de emitir `VERIFIED_FACT`,
+  reglas de aceptación y orquestador con hipótesis.
+
 ## [No publicado] — Sprint 03 (Fase 2 completada)
 
 ### Añadido

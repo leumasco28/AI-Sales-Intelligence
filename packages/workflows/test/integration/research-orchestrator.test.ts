@@ -207,6 +207,29 @@ integrationTest('cancelación cooperativa antes de ejecutar', async () => {
   }
 });
 
+integrationTest('el orquestador acepta hipótesis de la IA pero nunca hechos verificados', async () => {
+  const f = await fixture();
+  const organizationDeleted = async () => prisma.organization.delete({ where: { id: f.organization.id } });
+  try {
+    const result = await executeResearch(baseInput(f));
+    assert.ok(['SUCCEEDED', 'PARTIAL'].includes(result.status));
+
+    const findings = await prisma.researchFinding.findMany({ where: { researchRunId: f.run.id } });
+    assert.ok(findings.length > 0);
+    // Regla dura, sin importar qué devuelva el modelo:
+    assert.equal(findings.filter((finding) => finding.kind === 'VERIFIED_FACT').length, 0);
+    // Ninguna hipótesis se convierte en hecho por sí sola.
+    for (const hypothesis of findings.filter((finding) => finding.kind === 'HYPOTHESIS')) {
+      assert.equal(hypothesis.verificationStatus, 'UNVERIFIED');
+      assert.equal(hypothesis.reviewStatus, 'PENDING');
+    }
+    // Todo hallazgo conserva su método de extracción.
+    assert.ok(findings.every((finding) => finding.extractionMethod === 'AI_EXTRACTION'));
+  } finally {
+    await organizationDeleted();
+  }
+});
+
 integrationTest('aislamiento: un run de otra organización no se procesa', async () => {
   const f = await fixture();
   const other = await prisma.organization.create({

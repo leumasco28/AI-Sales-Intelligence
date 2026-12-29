@@ -29,8 +29,8 @@ test('el contrato canónico acepta la entrada normalizada del pipeline (D8)', ()
   assert.equal(researchAgentInputSchema.safeParse({}).success, false);
 });
 
-test('la salida de la IA nunca puede contener VERIFIED_FACT ni HYPOTHESIS', () => {
-  const parsed = researchExtractionOutputSchema.parse({
+test('la salida de la IA nunca puede contener VERIFIED_FACT', () => {
+  const base = {
     summary: 'Resumen',
     fitAssessment: { level: 'HIGH', rationale: 'Encaja' },
     findings: [
@@ -42,33 +42,68 @@ test('la salida de la IA nunca puede contener VERIFIED_FACT ni HYPOTHESIS', () =
         sourceIndex: 0,
         evidenceQuote: 'Hotel con restaurante',
       },
+    ],
+    missing: [],
+  };
+  const parsed = researchExtractionOutputSchema.parse(base);
+  assert.equal(parsed.findings.length, 1);
+
+  // VERIFIED_FACT no es un literal permitido para la IA.
+  assert.equal(
+    researchExtractionOutputSchema.safeParse({
+      ...base,
+      findings: [{ ...base.findings[0], kind: 'VERIFIED_FACT' }],
+    }).success,
+    false,
+  );
+});
+
+test('la IA puede proponer HYPOTHESIS con justificación, nunca como hecho', async () => {
+  const parsed = researchExtractionOutputSchema.parse({
+    summary: 's',
+    fitAssessment: { level: 'UNKNOWN', rationale: 'r' },
+    findings: [
       {
         category: 'NEEDS',
-        claim: 'Podría necesitar café',
-        kind: 'AI_INTERPRETATION',
-        confidence: 0.4,
-        sourceIndex: 0,
+        claim: 'Podría requerir suministro recurrente',
+        kind: 'HYPOTHESIS',
+        confidence: 0.3,
+        sourceIndex: null,
         evidenceQuote: null,
+        rationale: 'Por el tamaño del hotel y su restaurante.',
       },
     ],
     missing: [],
   });
-  assert.equal(parsed.findings.length, 2);
+  assert.equal(parsed.findings[0]?.kind, 'HYPOTHESIS');
+  assert.doesNotThrow(() => assertAiExtractionAllowed(parsed, 1));
 
-  assert.equal(
-    researchExtractionOutputSchema.safeParse({
-      ...parsed,
-      findings: [{ ...parsed.findings[0], kind: 'VERIFIED_FACT' }],
-    }).success,
-    false,
-  );
-  assert.equal(
-    researchExtractionOutputSchema.safeParse({
-      ...parsed,
-      findings: [{ ...parsed.findings[0], kind: 'HYPOTHESIS' }],
-    }).success,
-    false,
-  );
+  // Sin justificación suficiente no se admite.
+  const withoutRationale = researchExtractionOutputSchema.parse({
+    ...parsed,
+    findings: [{ ...parsed.findings[0], rationale: null }],
+  });
+  assert.throws(() => assertAiExtractionAllowed(withoutRationale, 1), /justificación/);
+});
+
+test('un intento de la IA de emitir VERIFIED_FACT se rechaza explícitamente', () => {
+  const malicious = {
+    summary: 's',
+    fitAssessment: { level: 'HIGH' as const, rationale: 'r' },
+    findings: [
+      {
+        category: 'ACTIVITY' as const,
+        claim: 'Hecho "verificado" por el modelo',
+        kind: 'VERIFIED_FACT' as never,
+        confidence: 1,
+        sourceIndex: 0,
+        evidenceQuote: 'cita',
+        rationale: null,
+      },
+    ],
+    missing: [],
+  };
+  assert.throws(() => assertAiExtractionAllowed(malicious as never, 1), /VERIFIED_FACT/);
 });
 
 test('assertAiExtractionAllowed rechaza referencias a fuentes inexistentes', () => {
