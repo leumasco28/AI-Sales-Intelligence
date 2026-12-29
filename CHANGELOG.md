@@ -39,6 +39,28 @@ Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a
 - Script de prueba funcional E2E (`apps/api/scripts/e2e-research.ts`): 40 comprobaciones con API,
   worker, BullMQ, PostgreSQL y Redis reales, usando una organización y un prospecto ficticio `[TEST]`.
 
+## [No publicado] — Sprint 04 (Fase 0 completada)
+
+### Añadido
+- `AiProviderError` tipado (`code`, `retryable`, `retryAfterMs`, `status`) sin exponer claves.
+- Decoradores `withRetry` (backoff exponencial con jitter y `Retry-After`) y `withMetering`
+  (métricas por llamada, sin prompts ni secretos).
+- `OllamaProvider` completo (tiempo máximo, errores clasificados, `keep_alive`) y
+  `OpenAICompatibleProvider` genérico para un proveedor alojado intercambiable.
+- Benchmark de 10 tareas con datos sintéticos (`packages/agents/benchmark`): entradas, salidas,
+  criterios deterministas y resultados en JSON. Se ejecutó con MockProvider como control: 0/10
+  aprobadas (media 0,62), lo que demuestra que el benchmark discrimina y que el mock no razona.
+- `docs/architecture/ai-provider-setup.md` con la arquitectura y la instalación de Ollama.
+
+### Cambiado
+- El diseño documenta dos índices únicos parciales para `ProspectBusinessAssessment`
+  (con y sin `researchRunId`); no se implementan todavía.
+
+### No verificado
+- Ollama no está instalado en este entorno: el adaptador está probado con `fetch` simulado,
+  no contra un servidor real. Los resultados del benchmark con Ollama y con proveedores
+  alojados quedan pendientes.
+
 ## [No publicado] — Sprint 03 (Fase 5 completada)
 
 ### Añadido

@@ -946,15 +946,16 @@ Leyenda: `[EXISTE]` en Prisma · `[NUEVO]` propuesto, sin migrar.
 
 | Entidad | Clave | Mecanismo | Compatibilidad |
 |---|---|---|---|
-| `ProspectBusinessAssessment` (con run) | `(organizationId, prospectId, businessProfileId, researchRunId)` | **Índice único parcial**: `CREATE UNIQUE INDEX ... WHERE research_run_id IS NOT NULL` | PostgreSQL 16.16 ✅; **Prisma no lo expresa** (igual que el CHECK de confianza del Sprint 03) → SQL manual en la migración |
-| `ProspectBusinessAssessment` (sin run, alternativa si no se acepta el parcial) | Columna generada `assessmentScopeKey = coalesce(research_run_id::text, 'none')` + `@@unique([organizationId, prospectId, businessProfileId, assessmentScopeKey])` | Expresable en Prisma | Alternativa documentada |
+| `ProspectBusinessAssessment` (**con** run) | `(organizationId, prospectId, businessProfileId, researchRunId)` | **Índice único parcial**: `CREATE UNIQUE INDEX ... WHERE research_run_id IS NOT NULL` | PostgreSQL 16.16 ✅; **Prisma no lo expresa** (igual que el CHECK de confianza del Sprint 03) → SQL manual en la migración |
+| `ProspectBusinessAssessment` (**sin** run) | `(organizationId, prospectId, businessProfileId)` | **Índice único parcial**: `CREATE UNIQUE INDEX ... WHERE research_run_id IS NULL` | PostgreSQL 16.16 ✅; SQL manual en la migración |
+| `ProspectBusinessAssessment` (alternativa si no se aceptan los parciales) | Columna generada `assessmentScopeKey = coalesce(research_run_id::text, 'none')` + `@@unique([organizationId, prospectId, businessProfileId, assessmentScopeKey])` | Expresable en Prisma | Alternativa documentada |
 | `BusinessAssessmentRubric` | `(businessProfileId, version)` | `@@unique` | Nativo |
 | `Product` | `(businessProfileId, normalizedName)` | Columna `normalizedName` + `@@unique` (o índice funcional `lower(trim(name))` en SQL) | Nativo / SQL |
 | `ResearchFinding` | `(researchRunId, findingKey)` | `@@unique` existente | Nativo |
 | `Source` | `(prospectId, sourceKey)` | `@@unique` existente | Nativo |
 | `ResearchRun` | `(organizationId, idempotencyKey)` | `@@unique` existente | Nativo |
 
-Por qué un índice parcial: en PostgreSQL dos NULL son distintos, así que un `@@unique` normal permitiría varias evaluaciones sin run. El índice parcial solo restringe las filas con run, y las evaluaciones sin run se controlan en el servicio.
+Por qué un índice parcial: en PostgreSQL dos NULL son distintos, así que un `@@unique` normal permitiría varias evaluaciones sin run. Se usan **dos índices parciales**: uno restringe las filas con run (versión de investigación concreta) y otro las filas sin run (una única evaluación "sin investigación" por empresa y negocio). Ninguno se implementa todavía: pertenecen a la fase de base de datos.
 
 ### 14.8 Riesgos pendientes
 
