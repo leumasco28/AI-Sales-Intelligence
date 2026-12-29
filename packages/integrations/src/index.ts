@@ -5,3 +5,4 @@
  */
 export * from './discovery/index.js';
 export * from './research/index.js';
+export * from './web/index.js';
