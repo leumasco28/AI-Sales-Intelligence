@@ -25,10 +25,10 @@ const catalog = parseCatalog({
   version: 1,
   taskDefaults: { COMPANY_EXTRACTION: ['a-free'] },
   models: [
-    { id: 'a-free', providerId: 'openrouter', model: 'vendor/a:free', free: true, tasks: ['COMPANY_EXTRACTION'] },
-    { id: 'b-free', providerId: 'freellmapi', model: 'vendor/b:free', free: true, tasks: ['COMPANY_EXTRACTION'] },
-    { id: 'c-paid', providerId: 'openrouter', model: 'vendor/c', free: false, tasks: ['COMPANY_EXTRACTION'] },
-    { id: 'd-other', providerId: 'openrouter', model: 'vendor/d:free', free: true, tasks: ['INTERPRETATION'] },
+    { id: 'a-free', providerId: 'openrouter', model: 'vendor/a:free', free: true, pricing: { promptPerMTok: 0, completionPerMTok: 0 }, verifiedAt: '2026-12-29', tasks: ['COMPANY_EXTRACTION'] },
+    { id: 'b-free', providerId: 'freellmapi', model: 'vendor/b:free', free: true, pricing: { promptPerMTok: 0, completionPerMTok: 0 }, verifiedAt: '2026-12-29', tasks: ['COMPANY_EXTRACTION'] },
+    { id: 'c-paid', providerId: 'openrouter', model: 'vendor/c', free: false, pricing: { promptPerMTok: 1, completionPerMTok: 4 }, tasks: ['COMPANY_EXTRACTION'] },
+    { id: 'd-other', providerId: 'openrouter', model: 'vendor/d:free', free: true, pricing: { promptPerMTok: 0, completionPerMTok: 0 }, verifiedAt: '2026-12-29', tasks: ['INTERPRETATION'] },
   ],
 });
 
@@ -51,8 +51,8 @@ test('catálogo: valida con Zod y rechaza ids duplicados o referencias inexisten
       parseCatalog({
         version: 1,
         models: [
-          { id: 'xx1', providerId: 'openrouter', model: 'm', free: true, tasks: ['INTERPRETATION'] },
-          { id: 'xx1', providerId: 'openrouter', model: 'n', free: true, tasks: ['INTERPRETATION'] },
+          { id: 'xx1', providerId: 'openrouter', model: 'm', free: true, pricing: { promptPerMTok: 0, completionPerMTok: 0 }, verifiedAt: '2026-12-29', tasks: ['INTERPRETATION'] },
+          { id: 'xx1', providerId: 'openrouter', model: 'n', free: true, pricing: { promptPerMTok: 0, completionPerMTok: 0 }, verifiedAt: '2026-12-29', tasks: ['INTERPRETATION'] },
         ],
       }),
     /duplicado/,
@@ -155,6 +155,77 @@ test('enrutador: una tarea sin modelos no llama a ningún proveedor', async () =
   });
   await assert.rejects(() => router.completeForTask('RUN_COMPARISON', request), AiUnavailableError);
   assert.equal(called, false);
+});
+
+test('política estricta: un modelo "gratuito" con precio desconocido o distinto de 0 se rechaza', () => {
+  const base = { id: 'x-free', providerId: 'openrouter', model: 'x:free', tasks: ['INTERPRETATION'], verifiedAt: '2026-12-29' };
+
+  // Precio desconocido: nunca se asume gratuito.
+  assert.throws(
+    () => parseCatalog({ version: 1, models: [{ ...base, free: true }] }),
+    /precio no es 0\/0 conocido/,
+  );
+  // Precio parcialmente conocido.
+  assert.throws(
+    () => parseCatalog({ version: 1, models: [{ ...base, free: true, pricing: { promptPerMTok: 0, completionPerMTok: null } }] }),
+    /precio no es 0\/0 conocido/,
+  );
+  // Precio mayor que cero: no puede marcarse gratuito.
+  assert.throws(
+    () => parseCatalog({ version: 1, models: [{ ...base, free: true, pricing: { promptPerMTok: 0.1, completionPerMTok: 0 } }] }),
+    /precio no es 0\/0 conocido/,
+  );
+  // Sin fecha de verificación tampoco.
+  assert.throws(
+    () => parseCatalog({ version: 1, models: [{ ...base, verifiedAt: null, free: true, pricing: { promptPerMTok: 0, completionPerMTok: 0 } }] }),
+    /fecha de verificación/,
+  );
+  // Correcto: 0/0 conocido y verificado.
+  assert.doesNotThrow(() =>
+    parseCatalog({ version: 1, models: [{ ...base, free: true, pricing: { promptPerMTok: 0, completionPerMTok: 0 } }] }),
+  );
+  // Un modelo de pago se puede declarar (con free: false) pero nunca se selecciona por defecto.
+  const paidCatalog = parseCatalog({
+    version: 1,
+    models: [{ ...base, id: 'x-paid', free: false, pricing: { promptPerMTok: 3, completionPerMTok: 15 } }],
+  });
+  assert.deepEqual(selectCandidates(paidCatalog, 'INTERPRETATION'), []);
+});
+
+test('el catálogo real del repositorio es válido y solo contiene gratuitos verificados', async () => {
+  const { readFileSync } = await import('node:fs');
+  const text = readFileSync('../../config/ai-models.json', 'utf8');
+  const catalog = loadCatalogFromText(text);
+  assert.ok(catalog.models.length > 0);
+  for (const entry of catalog.models) {
+    if (entry.free) {
+      assert.equal(entry.pricing?.promptPerMTok, 0);
+      assert.equal(entry.pricing?.completionPerMTok, 0);
+      assert.ok(entry.verifiedAt);
+    }
+  }
+});
+
+test('enrutador: un fallo de disponibilidad NO activa una ruta de pago', async () => {
+  const mixedCatalog = parseCatalog({
+    version: 1,
+    models: [
+      { id: 'free-bad', providerId: 'openrouter', model: 'f:free', free: true, pricing: { promptPerMTok: 0, completionPerMTok: 0 }, verifiedAt: '2026-12-29', tasks: ['INTERPRETATION'] },
+      { id: 'paid-good', providerId: 'openrouter', model: 'p', free: false, pricing: { promptPerMTok: 3, completionPerMTok: 15 }, tasks: ['INTERPRETATION'] },
+    ],
+  });
+  const tried: string[] = [];
+  const router = new ModelRouter({
+    catalog: mixedCatalog,
+    createProvider: (entry) => {
+      tried.push(entry.id);
+      return { id: entry.providerId, model: entry.model, complete: async () => { throw new AiProviderError('sin servicio', 'openrouter', { code: 'SERVER' }); } };
+    },
+    retry: { maxAttempts: 1 },
+  });
+
+  await assert.rejects(() => router.completeForTask('INTERPRETATION', request), AiUnavailableError);
+  assert.deepEqual(tried, ['free-bad'], 'nunca se intenta el modelo de pago');
 });
 
 test('enrutador: protección ante bucles (máximo de proveedores y sin repeticiones)', async () => {

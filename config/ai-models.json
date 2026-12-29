@@ -1,13 +1,13 @@
 {
-  "$comment": "Catálogo de modelos de IA. Se puede editar sin tocar el código de los agentes. `free: true` SOLO tras verificar que el modelo es gratuito (no lo decide su nombre). La disponibilidad y el precio cambian: reverificar en el proveedor.",
-  "version": 1,
+  "$comment": "Catálogo de modelos de IA. Se puede editar sin tocar el código de los agentes. `free: true` SOLO con precio 0/0 conocido y fecha de verificación: nunca se deduce del nombre del modelo. La disponibilidad y el precio cambian: reverificar en el proveedor.",
+  "version": 2,
   "taskDefaults": {
-    "COMPANY_EXTRACTION": [],
-    "EVIDENCE_CLASSIFICATION": [],
-    "MISSING_INFO": [],
-    "INTERPRETATION": [],
-    "BUSINESS_ASSESSMENT": [],
-    "RUN_COMPARISON": []
+    "COMPANY_EXTRACTION": ["openrouter-intellect-4-free"],
+    "EVIDENCE_CLASSIFICATION": ["openrouter-intellect-4-free"],
+    "MISSING_INFO": ["openrouter-intellect-4-free"],
+    "INTERPRETATION": ["openrouter-intellect-4-free"],
+    "BUSINESS_ASSESSMENT": ["openrouter-intellect-4-free"],
+    "RUN_COMPARISON": ["openrouter-intellect-4-free"]
   },
   "models": [
     {
@@ -15,6 +15,7 @@
       "providerId": "openrouter",
       "model": "prime-intellect/intellect-4:free",
       "free": true,
+      "pricing": { "promptPerMTok": 0, "completionPerMTok": 0 },
       "tasks": [
         "COMPANY_EXTRACTION",
         "EVIDENCE_CLASSIFICATION",
@@ -25,7 +26,7 @@
       ],
       "contextWindow": 1048576,
       "verifiedAt": "2026-12-29",
-      "notes": "Precio 0/0 observado en https://openrouter.ai/api/v1/models el 2026-12-29. Sin API key configurada en este entorno: NO probado. Revalidar antes de usar."
+      "notes": "Precio 0/0 observado en https://openrouter.ai/api/v1/models el 2026-12-29. Sin API key en este entorno: NO probado con una llamada real. Revalidar antes de usar."
     }
   ]
 }

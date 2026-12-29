@@ -25,6 +25,21 @@ export function parseCatalog(json: unknown): ModelCatalog {
   for (const model of parsed.data.models) {
     if (ids.has(model.id)) throw new ModelCatalogError(`Id de modelo duplicado en el catálogo: ${model.id}`);
     ids.add(model.id);
+
+    // Regla estricta: "gratuito" solo con precio conocido y cero, y fecha de verificación.
+    // Un precio desconocido o incompleto NUNCA se interpreta como gratuito.
+    if (model.free) {
+      const prompt = model.pricing?.promptPerMTok;
+      const completion = model.pricing?.completionPerMTok;
+      if (prompt !== 0 || completion !== 0) {
+        throw new ModelCatalogError(
+          `El modelo ${model.id} está marcado como gratuito pero su precio no es 0/0 conocido (${String(prompt)}/${String(completion)}). Verifícalo en el proveedor.`,
+        );
+      }
+      if (!model.verifiedAt) {
+        throw new ModelCatalogError(`El modelo ${model.id} está marcado como gratuito sin fecha de verificación`);
+      }
+    }
   }
 
   for (const [task, order] of Object.entries(parsed.data.taskDefaults)) {
