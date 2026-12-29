@@ -441,6 +441,13 @@ integrationTest('evaluaciones: rúbrica por negocio, evaluación independiente y
     const approved = await app.inject({ method: 'PATCH', url: `${base}/assessments/${regioResult.id}/review`, headers: s.auth, payload: { decision: 'APPROVED', note: 'Revisado' } });
     assert.equal(approved.statusCode, 200, approved.body);
     assert.equal((approved.json() as { status: string }).status, 'APPROVED');
+
+    // Una nueva versión de rúbrica no altera las evaluaciones anteriores.
+    const rubricRegioV2 = await app.inject({ method: 'POST', url: `${base}/rubrics`, headers: s.auth, payload: { businessProfileId: regio.id, name: 'Rúbrica Regio v2', criteria } });
+    assert.equal(rubricRegioV2.statusCode, 201, rubricRegioV2.body);
+    assert.equal((rubricRegioV2.json() as { version: number }).version, 2);
+    const original = await app.prisma.prospectBusinessAssessment.findUniqueOrThrow({ where: { id: regioResult.id } });
+    assert.equal(original.rubricVersion, 1, 'la evaluación histórica conserva su versión de rúbrica');
   } finally {
     await app.close();
   }
