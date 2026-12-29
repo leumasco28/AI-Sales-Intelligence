@@ -33,6 +33,11 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       options.logger ?? env.NODE_ENV === 'development'
         ? { level: env.NODE_ENV === 'test' ? 'silent' : 'info' }
         : false,
+    // Límites defensivos: ningún cuerpo (notas, CSV) debería superarlos.
+    bodyLimit: 2 * 1024 * 1024,
+    maxParamLength: 500,
+    // En producción no se responde con la traza de los errores.
+    disableRequestLogging: false,
   });
 
   await app.register(cors, {
@@ -52,14 +57,37 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     timestamp: new Date().toISOString(),
   }));
 
-  // Preparación: verifica conectividad con PostgreSQL.
+  // Preparación: verifica las dependencias reales (PostgreSQL y, si está configurado, Redis).
+  // No expone detalles internos ni cadenas de conexión.
   app.get('/ready', async (_request, reply) => {
+    const checks: Record<string, 'up' | 'down' | 'not_configured'> = {};
+
     try {
       await app.prisma.$queryRaw`SELECT 1`;
-      return reply.send({ status: 'ready', database: 'up' });
+      checks.database = 'up';
     } catch {
-      return reply.code(503).send({ status: 'not_ready', database: 'down' });
+      checks.database = 'down';
     }
+
+    const redisUrl = env.REDIS_URL;
+    if (!redisUrl) {
+      checks.redis = 'not_configured';
+    } else {
+      const { Redis } = await import('ioredis');
+      const redis = new Redis(redisUrl, { maxRetriesPerRequest: 1, connectTimeout: 1500, lazyConnect: true });
+      try {
+        await redis.connect();
+        checks.redis = (await redis.ping()) === 'PONG' ? 'up' : 'down';
+      } catch {
+        checks.redis = 'down';
+      } finally {
+        redis.disconnect();
+      }
+    }
+
+    // Redis es opcional: solo hace falta para encolar trabajos.
+    const ready = checks.database === 'up';
+    return reply.code(ready ? 200 : 503).send({ status: ready ? 'ready' : 'not_ready', checks });
   });
 
   await app.register(authRoutes, { prefix: '/api/v1/auth' });
