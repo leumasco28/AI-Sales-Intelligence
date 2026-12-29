@@ -14,6 +14,7 @@ import { approvalRoutes } from './modules/approvals/approvals.routes.js';
 import { activityRoutes } from './modules/activities/activities.routes.js';
 import { discoveryRoutes } from './modules/discovery/discovery.routes.js';
 import { researchRoutes } from './modules/research/research.routes.js';
+import { assessmentsRoutes } from './modules/research/assessments.routes.js';
 import type { DiscoveryQueue } from './modules/discovery/discovery.service.js';
 import type { ResearchJobData } from '@ai-sales/workflows';
 import type { Queue } from 'bullmq';
@@ -74,6 +75,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     prefix: '/api/v1/organizations',
     queue: options.researchQueue ?? null,
   });
+  await app.register(assessmentsRoutes, { prefix: '/api/v1/organizations' });
   await app.register(prospectRoutes, { prefix: '/api/v1/organizations' });
   await app.register(approvalRoutes, { prefix: '/api/v1/organizations' });
   await app.register(activityRoutes, { prefix: '/api/v1/organizations' });

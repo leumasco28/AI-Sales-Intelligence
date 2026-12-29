@@ -117,6 +117,17 @@ enum ReviewStatus {
 
 // Sprint 03: investigación y enriquecimiento.
 // Estados independientes de DiscoveryRun (decisión D2: no unificar dominios distintos).
+/// Estado de una evaluación comercial: la IA nunca la aprueba sola.
+enum AssessmentStatus {
+  DRAFT
+  RUNNING
+  COMPLETED
+  FAILED
+  REVIEWED
+  APPROVED
+  REJECTED
+}
+
 enum ResearchRunStatus {
   PENDING
   RUNNING
@@ -204,6 +215,8 @@ model Organization {
   researchFindings           ResearchFinding[]
   researchFindingCorrections ResearchFindingCorrection[]
   aiInvocations              AiInvocation[]
+  assessmentRubrics          BusinessAssessmentRubric[]
+  businessAssessments        ProspectBusinessAssessment[]
 
   @@map("organizations")
 }
@@ -224,6 +237,8 @@ model User {
   campaignProspectReviews CampaignProspect[]          @relation("CampaignProspectReviewer")
   prospectCorrections     ProspectCorrection[]
   findingsReviewed        ResearchFinding[]           @relation("FindingReviewer")
+  rubricCreated           BusinessAssessmentRubric[] @relation("RubricCreator")
+  assessmentsReviewed     ProspectBusinessAssessment[] @relation("AssessmentReviewer")
   findingCorrections      ResearchFindingCorrection[]
 
   @@map("users")
@@ -277,6 +292,8 @@ model BusinessProfile {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   products     Product[]
   campaigns    Campaign[]
+  rubrics      BusinessAssessmentRubric[]
+  assessments  ProspectBusinessAssessment[]
 
   @@index([organizationId])
   @@map("business_profiles")
@@ -371,6 +388,7 @@ model Prospect {
   corrections       ProspectCorrection[]
   researchRuns      ResearchRun[]
   findings          ResearchFinding[]
+  businessAssessments ProspectBusinessAssessment[]
 
   @@unique([organizationId, dedupeKey])
   @@index([organizationId])
@@ -634,6 +652,71 @@ model DiscoveryRun {
 // Trazabilidad de cada corrección manual de un prospecto: valores anteriores y
 // nuevos, usuario, fecha y motivo. Los datos originales siguen en Prospect.discoveryMeta
 // y las evidencias en Source.
+/// Rúbrica comercial VERSIONADA de un negocio. Cambiar una rúbrica crea una versión
+/// nueva; las evaluaciones antiguas conservan la versión con la que se hicieron.
+model BusinessAssessmentRubric {
+  id                String   @id @default(uuid()) @db.Uuid
+  organizationId    String   @map("organization_id") @db.Uuid
+  businessProfileId String   @map("business_profile_id") @db.Uuid
+  name              String   @db.VarChar(150)
+  version           Int
+  active            Boolean  @default(true)
+  /// Criterios validados con Zod en la aplicación: [{ key, name, type, weight, required }].
+  criteria          Json
+  createdBy         String?  @map("created_by") @db.Uuid
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization    Organization                @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  businessProfile BusinessProfile             @relation(fields: [businessProfileId], references: [id], onDelete: Cascade)
+  creator         User?                       @relation("RubricCreator", fields: [createdBy], references: [id], onDelete: SetNull)
+  assessments     ProspectBusinessAssessment[]
+
+  @@unique([businessProfileId, version])
+  @@index([organizationId])
+  @@map("business_assessment_rubrics")
+}
+
+/// Evaluación comercial de UN prospecto para UN negocio. Es independiente por
+/// negocio y conserva la rúbrica y la ejecución de investigación utilizadas.
+model ProspectBusinessAssessment {
+  id                 String           @id @default(uuid()) @db.Uuid
+  organizationId     String           @map("organization_id") @db.Uuid
+  prospectId         String           @map("prospect_id") @db.Uuid
+  businessProfileId  String           @map("business_profile_id") @db.Uuid
+  researchRunId      String?          @map("research_run_id") @db.Uuid
+  rubricId           String           @map("rubric_id") @db.Uuid
+  /// Copia de la versión al evaluar: si la rúbrica cambia, esta evaluación no cambia.
+  rubricVersion      Int              @map("rubric_version")
+  status             AssessmentStatus @default(DRAFT)
+  fitLevel           String?          @map("fit_level") @db.VarChar(20)
+  score              Float?
+  confidence         Float?
+  rationale          String?
+  /// Puntuación por criterio con justificación y evidencias (snapshot completo).
+  criteria           Json?
+  matchedSignals     Json?            @map("matched_signals")
+  recommendedProducts Json?           @map("recommended_products")
+  missingInfo        Json?            @map("missing_info")
+  reviewedBy         String?          @map("reviewed_by") @db.Uuid
+  reviewedAt         DateTime?        @map("reviewed_at") @db.Timestamptz(6)
+  reviewNote         String?          @map("review_note")
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization    Organization              @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  prospect        Prospect                  @relation(fields: [prospectId], references: [id], onDelete: Cascade)
+  businessProfile BusinessProfile           @relation(fields: [businessProfileId], references: [id], onDelete: Cascade)
+  researchRun     ResearchRun?              @relation(fields: [researchRunId], references: [id], onDelete: SetNull)
+  rubric          BusinessAssessmentRubric  @relation(fields: [rubricId], references: [id], onDelete: Restrict)
+  reviewer        User?                     @relation("AssessmentReviewer", fields: [reviewedBy], references: [id], onDelete: SetNull)
+
+  /// Unicidad de evaluaciones CON ejecución (índice único parcial en SQL).
+  @@index([organizationId, prospectId, businessProfileId])
+  @@index([researchRunId])
+  @@index([businessProfileId])
+  @@map("prospect_business_assessments")
+}
 model ProspectCorrection {
   id             String   @id @default(uuid()) @db.Uuid
   organizationId String   @map("organization_id") @db.Uuid
@@ -696,6 +779,7 @@ model ResearchRun {
   findings     ResearchFinding[]
   report       ResearchReport?
   invocations  AiInvocation[]
+  assessments  ProspectBusinessAssessment[]
 
   @@unique([organizationId, idempotencyKey])
   @@index([prospectId, createdAt])

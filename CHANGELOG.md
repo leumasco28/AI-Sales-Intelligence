@@ -1,3 +1,19 @@
+## [No publicado] — Sprint 04: fetcher seguro, perfil empresarial y evaluaciones
+
+### Añadido
+- Web Fetcher endurecido en `@ai-sales/integrations`: validación SSRF de IP (IPv4, IPv6,
+  mapeadas, NAT64, 6to4, rangos reservados), DNS con fijación de IP y verificación de la IP
+  efectiva, redirecciones manuales revalidadas por salto (destinos bloqueados auditados), TLS
+  verificado, sin proxy implícito, límite tras descompresión, tipos permitidos, tiempo máximo,
+  parser de robots.txt y extracción de HTML con detección de inyección.
+- Perfil empresarial en `@ai-sales/agents`: afirmaciones clasificadas con cita y fuente; la IA
+  nunca emite VERIFIED_FACT y HYPOTHESIS exige justificación.
+- Rúbrica comercial VERSIONADA (`BusinessAssessmentRubric`) y evaluación independiente por negocio
+  (`ProspectBusinessAssessment`) con puntuación determinista y explicable.
+- API de rúbricas y evaluaciones (crear, listar, revisar) con aislamiento multi-tenant.
+
+### Cambiado
+- Se añadieron dos índices únicos parciales para las evaluaciones con y sin `researchRunId`.
 ## [No publicado] — Sprint 04: estrategia API-first
 
 ### Añadido

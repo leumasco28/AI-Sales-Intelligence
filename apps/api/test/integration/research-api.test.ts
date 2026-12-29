@@ -374,6 +374,78 @@ integrationTest('aceptar un hallazgo NO lo marca como HUMAN_VERIFIED', async () 
   }
 });
 
+integrationTest('evaluaciones: rúbrica por negocio, evaluación independiente y aislamiento', async () => {
+  const app = await buildApp({ logger: false });
+  try {
+    const s = await session(app, 'assess');
+    const other = await session(app, 'assess-other');
+    const base = `/api/v1/organizations/${s.organizationId}`;
+
+    // Dos negocios de la misma organización (El Regio y KMuffis).
+    const regio = await app.prisma.businessProfile.create({ data: { organizationId: s.organizationId, name: 'El Regio' } });
+    const kmuffis = await app.prisma.businessProfile.create({ data: { organizationId: s.organizationId, name: 'KMuffis' } });
+    const product = await app.prisma.product.create({
+      data: { organizationId: s.organizationId, businessProfileId: regio.id, name: 'Café 500 g', price: 32000 },
+    });
+
+    const criteria = [
+      { key: 'oficinas', name: 'Número de oficinas', type: 'COUNT_BAND', weight: 3, required: true },
+      { key: 'eventos', name: 'Organiza eventos', type: 'BOOLEAN', weight: 2 },
+    ];
+
+    const rubricRegio = await app.inject({ method: 'POST', url: `${base}/rubrics`, headers: s.auth, payload: { businessProfileId: regio.id, name: 'Rúbrica Regio', criteria } });
+    assert.equal(rubricRegio.statusCode, 201, rubricRegio.body);
+    const rubricKmuffis = await app.inject({ method: 'POST', url: `${base}/rubrics`, headers: s.auth, payload: { businessProfileId: kmuffis.id, name: 'Rúbrica KMuffis', criteria } });
+    assert.equal(rubricKmuffis.statusCode, 201, rubricKmuffis.body);
+    assert.equal((rubricRegio.json() as { version: number }).version, 1);
+    assert.equal((rubricKmuffis.json() as { version: number }).version, 1, 'cada negocio empieza en la versión 1');
+
+    // Evaluación para El Regio (recomienda un producto real).
+    const proposal = {
+      criteria: [
+        { criterionKey: 'oficinas', score: 4, justification: 'Cinco sedes según la web.', evidenceIds: [] },
+        { criterionKey: 'eventos', score: 3, justification: 'Organiza ferias.', evidenceIds: [] },
+      ],
+      rationale: 'Hotel con restaurante y eventos periódicos.',
+      missingInfo: [],
+      recommendedProductIds: [product.id],
+      confidence: 0.6,
+    };
+    const regioAssessment = await app.inject({ method: 'POST', url: `${base}/prospects/${s.prospectId}/assessments`, headers: s.auth, payload: { businessProfileId: regio.id, proposal } });
+    assert.equal(regioAssessment.statusCode, 201, regioAssessment.body);
+    const regioResult = regioAssessment.json() as { id: string; score: number; fitLevel: string; rubricVersion: number };
+    assert.equal(regioResult.rubricVersion, 1);
+    assert.ok(regioResult.score > 0);
+
+    // Evaluación independiente para KMuffis sobre el MISMO prospecto.
+    const kmuffisAssessment = await app.inject({ method: 'POST', url: `${base}/prospects/${s.prospectId}/assessments`, headers: s.auth, payload: { businessProfileId: kmuffis.id, proposal: { ...proposal, recommendedProductIds: [], rationale: 'Eventos: posible mesa de postres.' } } });
+    assert.equal(kmuffisAssessment.statusCode, 201, kmuffisAssessment.body);
+    assert.notEqual((kmuffisAssessment.json() as { id: string }).id, regioResult.id);
+
+    // Ninguna recomendación puede ser un producto de otro negocio.
+    const crossProduct = await app.inject({ method: 'POST', url: `${base}/prospects/${s.prospectId}/assessments`, headers: s.auth, payload: { businessProfileId: kmuffis.id, proposal: { ...proposal, recommendedProductIds: [product.id] } } });
+    assert.equal(crossProduct.statusCode, 422, 'el catálogo de KMuffis no contiene ese producto');
+    assert.match(crossProduct.body, /inexistente/);
+
+    // Listado separado por negocio.
+    const list = await app.inject({ method: 'GET', url: `${base}/prospects/${s.prospectId}/assessments`, headers: s.auth });
+    const items = (list.json() as { items: Array<{ businessProfileId: string }> }).items;
+    assert.equal(items.length, 2);
+    assert.equal(new Set(items.map((item) => item.businessProfileId)).size, 2);
+
+    // Aislamiento: otra organización no ve nada ni puede revisar.
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/organizations/${other.organizationId}/prospects/${s.prospectId}/assessments`, headers: other.auth })).statusCode, 404);
+    assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/organizations/${other.organizationId}/assessments/${regioResult.id}/review`, headers: other.auth, payload: { decision: 'APPROVED' } })).statusCode, 404);
+
+    // La aprobación es humana (MANAGER) y no la hace la IA.
+    const approved = await app.inject({ method: 'PATCH', url: `${base}/assessments/${regioResult.id}/review`, headers: s.auth, payload: { decision: 'APPROVED', note: 'Revisado' } });
+    assert.equal(approved.statusCode, 200, approved.body);
+    assert.equal((approved.json() as { status: string }).status, 'APPROVED');
+  } finally {
+    await app.close();
+  }
+});
+
 integrationTest('permisos por rol: VIEWER no crea ni revisa; RESEARCHER revisa pero no verifica', async () => {
   const app = await buildApp({ logger: false });
   try {
