@@ -43,6 +43,7 @@ export {
 export type { CallMetrics, MeteringOptions, RetryOptions } from './resilience/index.js';
 export { BASE_SYSTEM_PROMPT, wrapUntrustedContent } from './prompts/index.js';
 export { parseAiJson } from './validation/index.js';
+export * from './models/index.js';
 
 /**
  * Fábrica: selecciona el proveedor según la configuración, sin acoplar la lógica comercial.

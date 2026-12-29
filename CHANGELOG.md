@@ -1,3 +1,16 @@
+## [No publicado] — Sprint 04: estrategia API-first
+
+### Añadido
+- Catálogo configurable de modelos (`config/ai-models.json`) con modalidad gratuita VERIFICADA y fecha.
+- `ModelRouter`: selección por tarea, fallback solo entre proveedores gratuitos, sin bucles, y
+  `AiUnavailableError` controlado cuando no queda ninguno disponible.
+- `OpenAICompatibleProvider` genérico y `OllamaProvider` completo (Ollama queda aplazado).
+- Auditoría de proveedores en `docs/architecture/ai-provider-setup.md`: OpenRouter verificado en
+  lo público (endpoint, formato, catálogo, modelos gratuitos); FreeLLMAPI NO VERIFICADO.
+
+### Cambiado
+- La estrategia principal pasa a API-first; Ollama deja de ser el carril de desarrollo.
+- El benchmark se adapta al catálogo y se detiene sin credenciales (no simula resultados).
 # Changelog
 
 Todas las versiones y cambios relevantes del proyecto. Formato basado en [Keep a Changelog](https://keepachangelog.com/es/1.1.0/).

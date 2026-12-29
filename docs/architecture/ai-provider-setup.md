@@ -1,85 +1,97 @@
-# Configuración de proveedores de IA
+# Estrategia API-first de IA: proveedores gratuitos
 
-> Sprint 04, Fase 0. Ningún proveedor externo se habilita por defecto.
+> Sprint 04, Fase 0 (revisada). Ollama queda aplazado como alternativa opcional.
+> Todo lo marcado **NO VERIFICADO** no debe darse por cierto.
 
-## Arquitectura
+## 1. Principio
 
-`AiProvider` es el contrato único (`packages/ai-core/src/providers/types.ts`):
+El sistema usa modelos **gratuitos** por API. Un modelo nunca se considera gratuito por su nombre:
+la modalidad se declara en el catálogo (`config/ai-models.json`, campo `free`) solo tras comprobarla
+en el proveedor, con fecha de verificación (`verifiedAt`).
 
-```ts
-interface AiProvider {
-  readonly id: string;
-  readonly model: string;
-  complete(request: CompletionRequest): Promise<CompletionResponse>;
-}
-```
+## 2. OpenRouter
 
-| Proveedor | Uso | Estado |
+| Aspecto | Estado | Evidencia |
 |---|---|---|
-| `MockProvider` | Pruebas y benchmark de control | ✅ Listo, determinista |
-| `OllamaProvider` | Desarrollo local | ✅ Adaptador completo (servidor no instalado en este entorno) |
-| `OpenAICompatibleProvider` | Proveedor alojado intercambiable (Groq, Mistral, Gemini compatible, OpenRouter…) | ✅ Adaptador genérico; requiere clave y verificación |
-| `OpenRouterProvider` | Alternativa alojada | Implementado, sin verificar |
-| `FreeLLMAPIProvider` | — | **Sin verificar**: deshabilitado |
+| Endpoint | ✅ Verificado | `POST /api/v1/chat/completions` (catálogo con `endpoints` por modelo) |
+| Autenticación | Bearer con API key (documentación oficial de *Authentication*) | ✅ Documentado |
+| Formato | Compatible con OpenAI (`messages`, `choices[0].message.content`, `usage.prompt_tokens/completion_tokens`) | ✅ Verificado en adaptador y pruebas |
+| Catálogo de modelos | ✅ Verificado en vivo | `GET https://openrouter.ai/api/v1/models` devuelve `id`, `pricing`, `context_length`, `supported_parameters` |
+| Identificación de gratuitos | ✅ | Los modelos gratuitos aparecen con sufijo `:free` **y** `pricing.prompt/completion = "0"` (el 2026-12-29: `prime-intellect/intellect-4:free`, `recursive/flint-v1.1:free`, `scaledown/toolcall:free`). La lista cambia: reverificar. |
+| Diferencias entre modelos | ✅ | El catálogo varía `supported_parameters` (p. ej. algunos no admiten `response_format`) y `reasoning`. |
+| Límites de solicitudes/tokens | ⚠️ Solo documentados en <https://openrouter.ai/docs/api-reference/limits> (402/429); las cifras exactas dependen de la cuenta y no se pudieron confirmar sin credenciales |
+| Uso y tokens | ✅ Formato OpenAI; OpenRouter añade campos propios que se ignoran sin romper |
+| Errores | ✅ Mapeo por estado HTTP (401/403 → `AUTH`, 429 → `RATE_LIMIT`, 5xx → `SERVER`) |
+| Disponibilidad real | **NO VERIFICADO**: sin API key no se pudo llamar |
 
-Sobre el contrato se aplican decoradores opcionales:
+## 3. FreeLLMAPI
 
-- `withRetry`: reintentos con backoff exponencial y jitter; respeta `Retry-After`; no reintenta errores definitivos (`AUTH`, salida inválida).
-- `withMetering`: registra proveedor, modelo, tokens, latencia y errores (sin claves ni prompts).
+**NO VERIFICADO en ninguno de sus puntos.**
 
-## Ollama (desarrollo local)
+| Aspecto | Resultado de la comprobación |
+|---|---|
+| Documentación oficial | `https://freellmapi.com` y `/docs` responden HTTP 200 pero devuelven solo contenido vacío (sitio renderizado por JavaScript); no se pudo leer la documentación |
+| Endpoint real | `https://api.freellmapi.com/v1/models` falla con un error TLS (`UNRECOGNIZED_NAME`): el nombre no coincide con el certificado o el host no existe |
+| Autenticación, formato de solicitudes/respuestas | Desconocidos |
+| Modelos disponibles y condiciones de gratuidad | Desconocidos: el nombre del servicio **no** garantiza que sea gratuito |
+| Límites, cuotas, errores, estabilidad | Desconocidos |
+| Privacidad y tratamiento de datos | Sin política legible; no se asume ninguna |
 
-**Estado en este entorno:** no instalado (`ollama` no está en PATH y el puerto 11434 está cerrado).
+Consecuencia: el adaptador `FreeLLMAPIProvider` sigue siendo una **suposición** (API compatible con OpenAI) y no debe usarse como proveedor operativo hasta verificarlo con credenciales y documentación reales. No se marcó ningún modelo de FreeLLMAPI como gratuito en el catálogo.
 
-1. Instalarlo desde <https://ollama.com/download> (instalador de Windows) o `winget install Ollama.Ollama`.
-2. Descargar un modelo instructivo, por ejemplo:
-   ```powershell
-   ollama pull llama3.1
-   ```
-3. Comprobar que el servidor responde:
-   ```powershell
-   ollama list
-   curl http://localhost:11434/api/tags
-   ```
-4. Configurar `.env` (nunca versionar valores reales):
-   ```
-   AI_PROVIDER="ollama"
-   OLLAMA_BASE_URL="http://localhost:11434"
-   OLLAMA_MODEL="llama3.1"
-   AI_TIMEOUT_MS=180000
-   ```
-5. Ejecutar el benchmark:
-   ```powershell
-   pnpm --filter @ai-sales/agents benchmark:ollama
-   ```
-
-Hardware recomendado: ≥ 16 GB de RAM para modelos de 7–8B (el modelo ocupa ~4–5 GB en disco).
-
-## Proveedor alojado (solo tras aprobación)
-
-El adaptador genérico se configura por entorno, nunca con claves en el repositorio:
+## 4. Arquitectura independiente del proveedor
 
 ```
-HOSTED_AI_PROVIDER_ID="groq"      # identidad visible, no una marca en el código
-HOSTED_AI_BASE_URL="https://…/v1"
-HOSTED_AI_API_KEY=""             # secreto: solo en .env local o gestor de secretos
-HOSTED_AI_MODEL="…"
+Agente de negocio (no conoce al proveedor)
+        │
+        ▼
+  AiProvider  ← contrato único
+        │
+  ModelRouter (por tarea, catálogo gratuito, fallback, sin bucles)
+        │
+        ├── OpenRouterProvider
+        ├── FreeLLMAPIProvider
+        └── MockProvider
 ```
+
+- `config/ai-models.json` asigna modelos por **tarea** (`COMPANY_EXTRACTION`,
+  `EVIDENCE_CLASSIFICATION`, `MISSING_INFO`, `INTERPRETATION`, `BUSINESS_ASSESSMENT`,
+  `RUN_COMPARISON`), no por negocio.
+- Actualizar el catálogo no requiere tocar el código de los agentes.
+
+## 5. Política de modelos gratuitos
+
+1. Solo se usan modelos con `free: true` (validado en el catálogo).
+2. El enrutador **nunca** selecciona un modelo de pago automáticamente; `allowPaid` requiere una
+   opción explícita.
+3. Si todos los candidatos gratuitos fallan, se lanza `AiUnavailableError` con el motivo y los
+   intentos; la operación se detiene de forma controlada.
+4. Máximo de proveedores por intento y sin repetición (protección frente a bucles).
+5. Cada intento queda registrado (proveedor, modelo, resultado, duración) sin claves ni prompts.
+6. Las métricas desconocidas se guardan como `null`, nunca `0`.
+
+## 6. Configuración de entorno
+
+```
+AI_PROVIDER="mock"            # mock | openrouter | freellmapi (Ollama queda aplazado)
+OPENROUTER_API_KEY=""         # secreto: solo en .env local
+OPENROUTER_MODEL=""
+FREELMAPI_BASE_URL=""         # NO VERIFICADO
+FREELMAPI_API_KEY=""
+FREELMAPI_MODEL=""
+AI_TIMEOUT_MS=120000
+```
+
+Ninguna clave se incluye en el código, en los commits, en los logs ni en los resultados del benchmark.
+
+## 7. Benchmark
 
 ```powershell
-pnpm --filter @ai-sales/agents benchmark:hosted
+pnpm --filter @ai-sales/agents benchmark:mock          # control negativo
+pnpm --filter @ai-sales/agents benchmark:openrouter    # requiere OPENROUTER_API_KEY
+pnpm --filter @ai-sales/agents benchmark:freellmapi    # requiere proveedor verificado
 ```
 
-No se habilita ningún proveedor alojado sin: (a) credenciales aprobadas, (b) revisión de privacidad (qué se envía y a quién), y (c) resultados del benchmark.
-
-## FreeLLMAPI
-
-Permanece **deshabilitado**. Su endpoint y comportamiento no se han comprobado contra el servicio real; no debe usarse como proveedor operativo.
-
-## Benchmark
-
-- Tareas: `packages/agents/benchmark/tasks.ts` (10 tareas, datos sintéticos).
-- Puntuación: `packages/agents/benchmark/scoring.ts` (determinista y explicable).
-- Ejecución: `packages/agents/benchmark/run.ts`; resultados en `benchmark/results/*.json`.
-
-Cada resultado conserva entrada, salida, criterios y métricas. Los valores no reportados por el proveedor quedan como `null` o "desconocido", nunca `0`.
+Sin credenciales el benchmark **no se ejecuta** y lo indica (no se simulan resultados).
+Los resultados se guardan en `packages/agents/benchmark/results/*.json` con entradas, salidas,
+criterios y métricas.
