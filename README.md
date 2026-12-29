@@ -1,6 +1,6 @@
 # AI Sales Intelligence
 
-Plataforma multi-tenant de inteligencia comercial: perfiles de negocio, campañas de prospección,
+Agente comercial autónomo supervisado. Plataforma multi-tenant de inteligencia comercial: perfiles de negocio, campañas de prospección,
 investigación de empresas asistida por IA, evaluaciones comerciales independientes por negocio y
 revisión humana antes de cualquier decisión.
 
