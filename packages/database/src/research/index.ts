@@ -8,3 +8,4 @@ export * from './ai-invocations.js';
 export * from './compare.js';
 export * from './assessment.js';
 export * from './assessments.js';
+export * from './rubric-definitions.js';

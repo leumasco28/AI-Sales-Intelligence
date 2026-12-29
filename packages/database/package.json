@@ -15,10 +15,11 @@
     "db:deploy": "dotenv -e ../../.env -- prisma migrate deploy",
     "db:studio": "dotenv -e ../../.env -- prisma studio",
     "db:seed": "dotenv -e ../../.env -- tsx prisma/seed.ts",
+    "db:seed:rubrics": "dotenv -e ../../.env -- tsx prisma/seed-rubrics.ts",
     "db:format": "prisma format",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "tsx --test test/backfill.test.ts test/research-compare.test.ts test/source-identity.test.ts test/assessment.test.ts",
+    "test": "tsx --test test/backfill.test.ts test/research-compare.test.ts test/source-identity.test.ts test/assessment.test.ts test/rubric-definitions.test.ts",
     "test:integration": "tsx --test test/integration"
   },
   "dependencies": {
